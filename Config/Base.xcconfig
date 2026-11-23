@@ -1,0 +1,19 @@
+// Shared build settings for every target. This file is committed: no secrets here.
+// The Mapbox token lives in Secrets.xcconfig (git-ignored), included at the bottom.
+
+// Your app's bundle ID: any reverse-domain name you own or that is unique to you.
+// Change it here only; the other IDs are derived from it.
+// Xcode registers it with Apple automatically the first time you run on the iPhone.
+WF_BUNDLE_ID = io.github.linmason.wayfarer
+
+WF_WIDGET_BUNDLE_ID = $(WF_BUNDLE_ID).widgets
+WF_APP_GROUP = group.$(WF_BUNDLE_ID)
+
+// Your free Personal Team ID. Leave it empty for the Simulator.
+// Set it when the iPhone is ready: Xcode → Settings → Accounts → your Apple ID → Personal Team.
+DEVELOPMENT_TEAM =
+
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+
+// Optional include: the build still works (without a map) if Secrets.xcconfig is missing.
+#include? "Secrets.xcconfig"
