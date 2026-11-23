@@ -12,10 +12,11 @@ This is an iOS prototype for a paired-walk field study. It is compared against G
 ## Phase status
 
 - [x] Phase 0: docs, plan, format and this file committed
-- [ ] Phase 1: scaffold + week-1 spike → record results in `docs/spike-results.md`
+- [ ] Phase 1a: scaffold, app shell, Diagnostics screen; Simulator spike checks #5 (Flyover snapshots) and #9 (Mapbox online/offline)
 - [ ] Phase 2: WayfarerKit core logic + Oslo dev pack + broken packs
 - [ ] Phase 3: researcher mode, junction images, logging, export
 - [ ] Phase 4: participant views + transitions
+- [ ] Phase 1b: iPhone spike (#1–4, #6–8) once the phone is registered → record results in `docs/spike-results.md`. **Must be done before Phase 5.**
 - [ ] Phase 5: Live Activity, cues, Google Maps control legs, background
 - [ ] Phase 6: first real site pack, field readiness
 
@@ -55,7 +56,7 @@ Launch arguments for Simulator automation (Debug builds only):
 | iPhone at the desk (Mason, Xcode) | week-1 spike, AT6, AT7, AT14, AT16 bench |
 | iPhone in the field (Mason) | AT8, AT10, AT2, AT11, AT15 offline, AT16 |
 
-Claude can drive the Simulator only. Phone results come back as screenshots, notes or exported test-run logs.
+Simulator-first: phases 1a, 2, 3 and 4 need no iPhone (see "Starting before the iPhone is ready" in `docs/build-plan.md`). Simulator builds are signed locally, with no registered device or Developer Mode. Claude can drive the Simulator only. Phone results come back as screenshots, notes or exported test-run logs.
 
 ## Rules
 

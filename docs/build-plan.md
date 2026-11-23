@@ -32,6 +32,34 @@ Mason has three documents: the MVP Build Spec (2 Nov), the Study Plan (1 Nov) an
 - [ ] iPhone: Developer Mode on, registered to the team, passcode set (needed for lock and unlock events), Google Maps installed.
 - [ ] Pick a bundle ID prefix, e.g. `com.<you>.wayfarer`, and an App Group, `group.com.<you>.wayfarer`.
 
+### Starting before the iPhone is ready (Simulator-first)
+
+You can start on the Mac alone. Simulator builds are signed locally, so they need no registered device, no Developer Mode and not even an Apple ID. The only prerequisites are Xcode 27, `xcodegen` and the Mapbox token.
+
+**Order without the phone:**
+1. **Phase 1a:** scaffold, app shell and Diagnostics screen. Run the spike checks the Simulator can do:
+   - #5 Flyover snapshots, the biggest risk for Phase 3.
+   - #9 Mapbox map online, plus "offline" using Network Link Conditioner at 100% loss.
+2. **Phase 2:** core logic. `swift test` needs no Simulator at all.
+3. **Phase 3** in full on the Simulator.
+4. **Phase 4** on the Simulator.
+5. **Phase 1b: the iPhone spike (#1–4, #6–8), as soon as the phone is ready and before Phase 5.** Phase 5 depends on what the spike picks: vibration path, Live Activity image size and lock detector.
+
+**What stands in for the phone on the Simulator:**
+
+| Phone feature | Simulator stand-in |
+| --- | --- |
+| GPS | The in-app simulated walk (Replay), or Simulator → Features → Location / a GPX file |
+| Compass heading (the Simulator has none) | Replay's heading along the track, plus a Debug-only heading slider in compass mode |
+| Live Activity | Shows on the Simulator lock screen (Device → Lock), which is enough to check layout and updates |
+| Background location | Works with simulated locations |
+
+**Phone-only, no stand-in:** vibration, Google Maps (it can't be installed on the Simulator), real lock/unlock data-protection events, battery, field GPS, and the feel of compass mode.
+
+**Acceptance tests that can pass before the phone is ready:** AT1, AT3, AT4, AT5, AT9 (Simulator part), AT12, AT13, AT15 (online), AT17, and AT2's first pass. The rest wait for the iPhone.
+
+**Risk of building before the spike.** Two spike results feed Phase 3: the snapshot method and the offline style approach. Both are checked on the Simulator in Phase 1a. The three that feed Phase 5 wait for the phone, and Phase 5 waits with them. Keep `JunctionRenderer`, `CuePlayer` and `LockMonitor` behind protocols, so whatever the spike picks only swaps an implementation.
+
 ---
 
 ## Architecture
@@ -96,6 +124,8 @@ Wayfor/
 3. `CLAUDE.md`: the commands from the Verification section, schemes, launch arguments, the AT → Simulator/iPhone table, "never paste participant data or session exports into the conversation; debug with simulated legs only", and "secrets live only in `Config/Secrets.xcconfig`".
 4. `.gitignore`: add `*.xcodeproj/` (generated), `Config/Secrets.xcconfig` and `.DS_Store`.
 5. Commit and push to `claude/magical-turing-a7czg6`. From then on, Mason runs the remaining phases in the local Code tab session.
+   - **Status (23 Nov):** done. `fd60dc7` is pushed to `claude/magical-turing-a7czg6`.
+6. **Follow-up:** copy the Simulator-first section and the Debug heading slider into `docs/build-plan.md`, and add the Phase 1a/1b split to the phase status in `CLAUDE.md`. Then commit and push to the same branch.
 
 ---
 
@@ -200,6 +230,7 @@ Wayfor/
   - Solid outer ring: arcs for areas within 500 m by bearing, saved-place icons, the destination marker, and a blue turn icon at the bearing where the route leaves the inner ring.
   - Top preview sheet: the first turn outside the ring, using its strip image, with minutes. Its lower edge arcs to meet the ring, with frosted glass, a grab bar and a shadow.
   - `heading` is logged at most 2 Hz while compass mode is open.
+  - Debug builds only: a heading-override slider, so compass mode can be tested on the Simulator, which has no compass.
 - **Transitions** (T1–T4): one `DragTransition` controller.
   - The drag follows the finger. Letting go past 2/3, or flicking faster than a threshold, completes the change; otherwise it springs back.
   - T2: each bubble's frame and corner radius interpolate to its strip, crossfading bubble image to strip image.
