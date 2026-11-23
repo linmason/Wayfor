@@ -1,0 +1,289 @@
+# Wayfarer MVP — build plan
+
+## Context
+
+Mason has three documents: the MVP Build Spec (2 Nov), the Study Plan (1 Nov) and the design canvas *Wayfarer — Bird's-eye Fork* (27 Oct). Together they define an iOS prototype for a 12-participant paired-walk field study against Google Maps turn-by-turn. The repo `linmason/Wayfor` is empty apart from a README, a LICENSE and an Xcode `.gitignore`. The outcome is the MVP running on Mason's iPhone: four participant views on live GPS, researcher mode, logging and export, a simulated walk, a Wizard-of-Oz fallback, a Live Activity and Google Maps control legs. "Done" means the spec's 17 acceptance tests (AT1–AT17) can be run, with as many as possible passing before a study site exists.
+
+**Decisions taken for this plan**
+- **Where it runs:** a local Claude desktop Code tab session on Mason's Mac (spec §12.1), which can build, run the Simulator and tap through the app. Xcode handles signing and every iPhone-only test. This cloud session does Phase 0 only: it commits the docs and this plan so the local session can pick them up.
+- **Site-pack format:** derived from the spec, because the "Prototype configuration (iOS)" tab wasn't available. It is written down in `docs/site-pack-format.md` and marked *to reconcile with the config tab*.
+- **Dev data:** a synthetic Oslo site pack (Oslo has Flyover 3D), plus five broken packs for AT1.
+- **Scope:** the full MVP, in phases that follow the spec's weekly build plan. Every phase ends with a build installed on the iPhone.
+
+**Gaps in the docs, filled by assumption (flag to Mason as they come up)**
+- The "5 leg states" diagram didn't export. The plan assumes these states: *Waiting for fix → On route ⇄ Off route; any → GPS lost → back; → Arrived*. The researcher can end a leg from any of them.
+- `app_restart` (spec §8) is missing from the event table; it is added.
+- An alternative bubble is 84 pt. An alternative with no `decision` waypoint gets one bubble at its point farthest from the main route, with a validation warning.
+- Deployment target is iOS 18.0, built with the iOS 27.2 SDK, so it runs on the study phone (iOS 27.2) and on any recent iPhone.
+
+---
+
+## Prerequisites (Mason, before Phase 1)
+
+- [ ] A Mac with Xcode 27 and the iOS 27.2 SDK. Check that the Code tab's Simulator pane works with it (spec §12.1 says some versions disagree).
+- [ ] Claude desktop app up to date. A **local** Code tab session on a clone of `linmason/Wayfor`, with branch `claude/magical-turing-a7czg6` checked out.
+- [ ] `brew install xcodegen`. The Xcode project is generated from `project.yml`, so Claude never hand-edits a `.pbxproj`.
+- [ ] Your Apple ID signed in to Xcode (Settings → Accounts). That gives you a **free Personal Team**, which is enough: per [Apple's capability table](https://developer.apple.com/help/account/reference/supported-capabilities-ios) it covers App Groups, Background Modes and Data Protection. Live Activities updated by the app itself need no capability. Free-team trade-offs:
+  - A build stops launching **7 days** after it is installed. Re-run from Xcode before each test week. Installing over the top keeps the app's data; never delete the app.
+  - On first install, trust the developer profile on the phone: Settings → General → VPN & Device Management.
+  - **Time Sensitive Notifications** and Push Notifications are not available, so the locked-vibration fallback is a plain local notification. Keep Focus modes off on the phone.
+  - You can't distribute through TestFlight. That's fine, since this is one phone installed from Xcode.
+- [ ] A Mapbox account and a public token (`pk.…`), to go in the git-ignored `Config/Secrets.xcconfig`.
+- [ ] iPhone: Developer Mode on, registered to the team, passcode set (needed for lock and unlock events), Google Maps installed.
+- [ ] Pick a bundle ID prefix, e.g. `com.<you>.wayfarer`, and an App Group, `group.com.<you>.wayfarer`.
+
+---
+
+## Architecture
+
+The spec's architecture is one navigation state, fed by one location source that is either live or replayed. All pure logic lives in a local Swift package, so it is tested with `swift test` in seconds, with no Simulator and no device.
+
+```
+Wayfor/
+  CLAUDE.md                      build/test commands, which ATs are Simulator vs iPhone, data rules
+  project.yml                    XcodeGen: app, widget extension, test targets, Mapbox SPM, App Group
+  Config/Base.xcconfig           bundle IDs, team, App Group (Secrets.xcconfig git-ignored: MBXAccessToken)
+  docs/                          spec, study plan, design PDF, site-pack-format.md, build-plan.md, spike-results.md
+  Packages/WayfarerKit/          pure Swift; no UIKit/MapKit/CoreLocation
+    GeoKit       local metric projection, haversine/bearing, polyline snap & cumulative length, circular smoothing
+    SitePack     GPX parser (Foundation XMLParser), site.json + settings, loader, validator, derived values, return legs, SHA-256 pack hash
+    NavEngine    navigation state machine, minutes, zones, route switch, off-route, arrow target, cue schedule, WoZ actions
+    StudyLog     Event model, ordered JSONL writer, monotonic+UTC clock, LocationSource protocol, GPS watchdog,
+                 sequence table S1–S4, run sheet, session.json, export layout, recovery state
+    Replay       simulated fixes along a line at ×1/2/5/10, seeded noise, scripted faults
+    ControlLeg   Google Maps leg runner; depends on StudyLog ONLY (manifest enforces G3)
+  App/Wayfarer/                  SwiftUI app target
+    Location/    LiveLocationSource (CLLocationManager + CLBackgroundActivitySession), ReplayLocationSource, HeadingSource
+    Platform/    LockMonitor, AppStateMonitor, BatteryMonitor, file protection, idle-timer, Keychain passcode
+    BaseMap/     bundled Mapbox style JSON (Streets v8), OfflineRegion, AreaExtractor → areas.json
+    Rendering/   JunctionRenderer (MKMapSnapshotter Flyover), OverlayPainter, variants, image cache
+    Participant/ Overview/, NextTurns/, Compass/, Transitions/, SyncFlash, ParticipantShell
+    Researcher/  Gate (passcode, long-presses), Import, ValidationReport, RenderPreview, Simulate,
+                 SessionSetup, RunSheet, LegPanel (WoZ), Export, Diagnostics (spike)
+    Cues/        CuePlayer (AudioServices vibrate | local-notification fallback)
+    LiveActivity/LiveActivityController
+  App/Shared/                    WayfarerActivityAttributes, AppGroup paths (compiled into app + widget)
+  App/WayfarerWidgets/           Live Activity lock-screen + minimal Dynamic Island
+  App/WayfarerTests, WayfarerUITests
+  SitePacks/oslo-dev/, SitePacks/broken/{no-main,no-rejoin,dp-beyond-snap,dest-far,no-decision}/
+  tools/devpack/                 script that builds dev packs from via-points (foot routing → GPX)
+```
+
+**Data flow.** `LocationSource` produces `Fix` values. For a Wayfarer leg, `NavEngine` produces `NavState` plus `NavEvent`s, and the views, `CuePlayer`, `LiveActivityController` and logger all read that state. For a control leg, `ControlLeg` subscribes the same `LocationSource` straight to `StudyLog`. A `LegRecorder` in StudyLog is used by both conditions. It logs `loc`, `lock`/`unlock`, `app_state`, `battery` and `gps_lost`/`gps_back`, and takes an optional enrichment closure. Wayfarer's closure adds `line`, `along_m` and `off_m`, so the control leg never sees navigation code.
+
+**Key engine rules (spec §5; every threshold is read from `site.json`)**
+- Fixes with accuracy over 25 m are logged and ignored.
+- Each fix is snapped to the active line. `along_m` is clamped so it never falls more than 15 m below its previous value.
+- `dp_pass`: `along ≥ dp.along + turn_m` while within `snap_m` of the point. Zone: `dp.along − 15` to `dp.along + turn_m`.
+- Route switch: more than `branch_m` past the branch point and nearer the other line for 3 fixes in a row. No prompt. Returning works the same way.
+- Off route: more than `offRoute_m` from every line for 5 s. Back on route after 3 fixes within `offRoute_m`. While off route the arrow target is the nearest point on the active line ahead of the last passed decision point. Otherwise it is the route point 20 m past the next decision point.
+- Minutes: `ceil(remaining / walkingSpeed_mps)`, at least 1. Arrival: within `arrival_m` of the destination. GPS lost: no usable fix for 15 s.
+- Cue schedule: a list of `{s|m}` triggers per turning decision point (default: one at `turn_s` 5 or `turn_m` 8). Points within ±`turnAngle_deg` of straight get no cue. Speed is an EMA of fix speed, or `walkingSpeed_mps` when standing.
+- WoZ actions (advance to next decision point, set active line, fire cue, hold/release) are engine inputs, so they follow the same code path and log `woz`.
+
+**Logging.** Each line is `{"t","ms","ev","leg",…extras}`, written in that order by a small ordered encoder so files match the spec example. `ms` comes from `ContinuousClock`, which keeps counting while the phone sleeps. Lines are appended through a serial queue and flushed per line. The folder and files use `.completeUntilFirstUserAuthentication`. Simulated legs go to `TestRuns/` and can never enter a session export (S5).
+
+---
+
+## Phase 0 — Commit the docs and plan (this cloud session, right after approval)
+
+1. Add `docs/` with the three source docs (spec `.md`, study plan `.md`, design canvas `.pdf`), this plan as `docs/build-plan.md`, and `docs/site-pack-format.md`.
+2. `docs/site-pack-format.md` defines the derived format:
+   - `site.json`: `id`, `name`, `base{lat,lon}`, `settings{snap_m 20, turn_m 8, branch_m 15, offRoute_m 10, offRouteHold_s 5, switchFixes 3, accuracyMax_m 25, backtrackMax_m 15, zone_m 15, gpsLoss_s 15, turn_s 5, cueSchedule, turnAngle_deg 30, walkingSpeed_mps 1.35, arrival_m 15, returnAlternatives true, compassRadius_m 60, compassArcRange_m 500, savedPlaceAttach_m 40, snapshot{distance_m 180, pitch_deg 55, size_px 600}, faintStreets false, busyIncludesRoads false}`.
+   - `practice.gpx`, `route-A.gpx`, `route-B.gpx`, optional `route-X.return.gpx`, optional `overrides/<leg>-<DP>.png`.
+   - In each route GPX: `<trk name="main">`, and `<trk name="alt-<id>">` with `<type>` park, water or quiet. `<wpt>` uses `<type>` `decision` (name `DP1…`), `foil`, `destination` or `place` (with `<sym>` icon, e.g. `cafe`).
+   - Derived values: approach and exit bearings (20 m before and after), turn direction (signed angle, straight within ±30°), branch and rejoin points (where an alternative leaves and returns to within 5 m of the main route), extra minutes, return legs (reverse the main route or use `return.gpx`, re-derive decision points and bearings, reverse alternatives when `returnAlternatives` is true), and a saved place attached to the nearest alternative within 40 m.
+3. `CLAUDE.md`: the commands from the Verification section, schemes, launch arguments, the AT → Simulator/iPhone table, "never paste participant data or session exports into the conversation; debug with simulated legs only", and "secrets live only in `Config/Secrets.xcconfig`".
+4. `.gitignore`: add `*.xcodeproj/` (generated), `Config/Secrets.xcconfig` and `.DS_Store`.
+5. Commit and push to `claude/magical-turing-a7czg6`. From then on, Mason runs the remaining phases in the local Code tab session.
+
+---
+
+## Phase 1 — Scaffold and week-1 spike (spec week 1)
+
+**Build**
+- `project.yml`:
+  - Targets: `Wayfarer` (app), `WayfarerWidgets` (widget extension) and the two test targets. Scheme `Wayfarer`.
+  - Mapbox Maps iOS v11 via SPM, pinned to an exact version. Local package `WayfarerKit`.
+  - Entitlements: App Group on the app and the widget.
+  - Info.plist: location usage strings (When In Use and Always), `UIBackgroundModes: [location]`, `NSSupportsLiveActivities`, `LSApplicationQueriesSchemes: [comgooglemaps]`, `MBXAccessToken = $(MAPBOX_TOKEN)`, and document types for zip/folder import.
+- App shell:
+  - Start screen with the logo. A 3 s long-press opens the 6-digit passcode, which is set on first use and stored in the Keychain. Behind it is the researcher home.
+  - Launch arguments for automation: `-WFPasscode`, `-WFInstallPack oslo-dev`, `-WFAutoSim <leg> <speed>`.
+- **Diagnostics screen** (researcher-only), with one runner per spike risk. Results are written to `spike.jsonl` and shared from the screen:
+  1. **Locked vibration**, 20 tries: `AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)` from the background while location runs, against a plain local notification (active interruption level, since Time Sensitive needs a paid team) with a silent sound, removed after delivery.
+  2. **Live Activity**: a ladder of image sizes from the App Group, then update latency from the background.
+  3. **Background logging** for 15 min while Google Maps is in front: largest gap in `loc`.
+  4. **Lock and unlock**, 10 cycles. Compare `protectedDataWillBecomeUnavailable` / `DidBecomeAvailable` (iOS can delay the *lock* notification about 10 s, which would fail AT7's 1 s) with a Darwin `notify_register_dispatch("com.apple.springboard.lockstate")` listener and the timing of app state changes, and pick the one that meets 1 s.
+  5. **Flyover snapshots**: `MKMapSnapshotter` with `MKImageryMapConfiguration(elevationStyle: .realistic)` and `MKMapCamera(distance 180, pitch 55, heading = approach bearing)` for 6 Oslo junctions, beside an off-screen `MKMapView` render. Also check that `snapshot.point(for:)` is accurate on a pitched 3D snapshot, since the overlay depends on it. This one runs in the Simulator too.
+  6. **Compass heading** against known bearings.
+  7. **Live 3D compass view**: heading-up, 11 min, checked for smoothness and battery (Instruments).
+  8. **Google Maps link**: `…/maps/dir/?api=1&destination=…&travelmode=walking&dir_action=navigate`, 10 tries, opens navigation rather than a preview. Mason also records Google Maps' turn-vibration timing by hand.
+  9. **Mapbox offline**: a bundled style JSON plus a tile region, then load the map in flight mode. If a JSON style can't be cached offline, upload the same JSON to Mapbox Studio and load it by style URI.
+  10. Battery and 11. GPS drift are deferred to Phase 5 and Phase 6.
+
+**Exit gate:** the app is installed on the iPhone from Xcode, the spike runs on it, and Mason brings the results back. Record them in `docs/spike-results.md`, with the fallback each one selects: vibration path, Live Activity image size, lock detector, snapshot method and offline style approach.
+
+## Phase 2 — Core logic and dev data (spec week 2)
+
+**Build**
+- WayfarerKit modules GeoKit, SitePack, NavEngine, StudyLog and Replay, as designed above.
+- The ControlLeg target is just its skeleton for now.
+- `tools/devpack` script: via-points go to a foot-routing service (e.g. the FOSSGIS OSRM foot profile), which returns GPX. Turns over 30° are listed as *suggested* decision points; they are a dev aid only, since the app never auto-detects them.
+- Generate and commit `SitePacks/oslo-dev`:
+  - Base near Rådhusplassen.
+  - Route A toward the Bjørvika waterfront and route B toward Slottsparken, each about 750 m with 5–6 decision points.
+  - On each route, a park or waterfront alternative costing 2–4 min, plus 2 foils.
+  - A café `place` on one alternative, and a practice loop of about 250 m.
+- The same tool can make a pack near Mason for field checks of control legs (AT8, AT10).
+- Generate the five broken packs from `oslo-dev`.
+
+**Tests (`swift test`)**
+- GPX parsing.
+- Every validator error and warning. AT1 at logic level: the five broken packs are each blocked with the right message.
+- Derived bearings, turn directions and extra minutes. Return-leg derivation.
+- Engine scenario tests driven by Replay:
+  - AT3: every decision point passed once, in order, with a reframe signal.
+  - AT4: the line switches within `branch_m` + 5 m, with no prompt, and minutes update.
+  - AT5: a 20 m detour logs `off_route` within 7 s, the arrow is within ±15° of the rejoin bearing, and `on_route` follows.
+  - Accuracy filter, no un-passing under jitter, GPS loss, arrival, cue timing, WoZ actions.
+- JSONL lines parse, keep their field order and have monotonic `ms`. Sequence table and run sheet order.
+
+**Exit gate:** `swift test` is green, and the iPhone build is unchanged apart from loading `oslo-dev`.
+
+## Phase 3 — Researcher mode, images, logging, export (spec week 3)
+
+**Build**
+- **Import.** `UIDocumentPicker` for folders or zips, and opening a zip from AirDrop. Zips are unpacked by a small built-in reader: central directory plus deflate through Apple's Compression framework, so there is no new dependency. Installed packs are listed, with the active one shown.
+- **Validation report** per leg: length, decision points with turn direction, alternatives with extra minutes, foils, and base-map areas near each alternative. Errors block a session; warnings don't.
+- **Base map.**
+  - Download an offline tile region covering every leg plus 300 m.
+  - `AreaExtractor` drives a Mapbox map over the site bounds, calls `querySourceFeatures` on `landuse` (park, grass, wood, pitch, commercial_area) and `water`, and saves the result as `areas.json`. Compass arcs and area labels both read from it (B2).
+- **Junction rendering** for every decision point on all legs, out and back, from each approach.
+  - Snapshot using the method the spike chose, then `OverlayPainter` draws the approach and exit in blue with an arrowhead, and alternative arms dashed light blue.
+  - Variants: round bubble (600²), full-width strip, and lock-screen image with the alternative in navy and "+N min".
+  - `overrides/` images replace a point's snapshot and overlay.
+  - Images are cached at `AppGroup/Images/<packSHA>/<leg>-<DP>-<variant>.png`. A progress bar shows while they render.
+- **Render preview.** Step through every image beside a plain map with numbered decision points, and tick each one. The ticks persist, and a session is blocked until every image is ticked.
+- **Session setup** (P01–P12, S1–S4), then the **run sheet**: practice legs in block order, then B1 out, B1 back, B2 out, B2 back.
+- **Start leg:**
+  - Write `leg_start`, flash the screen white for 300 ms and write `sync_flash`.
+  - Keep the screen on, and start `CLBackgroundActivitySession` with the background location indicator.
+- **Leg panel:** a 3 s two-finger long-press in the top-left corner, then the passcode. It offers end leg, the WoZ actions (W1–W2) and the assisted flag.
+- **Recovery.** The run sheet and the active leg are persisted, and on relaunch the leg resumes in the same file with `app_restart`.
+- **Simulate** (S1–S5): pick a leg, which line to take, a speed, and faults (noise σ, leave at decision point k by N m and return, stop N s, drop GPS N s). While a replay runs, live Core Location keeps running too, so iOS keeps the app alive when the phone is locked (S4).
+- **Export:** the `P03-S3-YYYYMMDD-HHmm/` folder, with `session.json` (pack SHA, build, iOS version, device, settings snapshot, and per-leg metadata including WoZ counts). The folder is zipped with `NSFileCoordinator(.forUploading)` and shared through the share sheet.
+
+**Tests**
+- XCUITests on the Simulator for AT1 (UI messages), AT9 (export parses and the hash matches), AT12 (each panel action logs `woz` and flags the leg assisted) and AT13 (no path to researcher mode without the passcode).
+- AT2, Simulator first: Claude screenshots the preview of every image.
+
+**Exit gate:** Simulator tests are green. On the iPhone, import the pack from Files or AirDrop, render, preview, and export a simulated test run.
+
+## Phase 4 — Participant views and transitions (spec week 4)
+
+**Build**
+- **Overview** (V1.x): a Mapbox `MapView` wrapped for SwiftUI, with the bundled style.
+  - Base map: background plus tints for parks, water and busy areas. No labels, POIs or buildings. Faint streets are an optional setting.
+  - Line layers: the route in blue and alternatives dashed light blue. A custom puck shows the walker's dot with a heading cone, fed from our `LocationSource`, so replay works too.
+  - Camera: pitched 50°, bearing from the walker toward the destination, framed to fit the walker, destination and every alternative with a 24 pt margin plus bubble radii. It reframes only on `dp_pass`, a route switch or a tap on north.
+  - Bubbles are a SwiftUI overlay placed with `mapboxMap.point(for:)`, recomputed when the camera changes:
+    - Sizes: 132 / 84 / 84 / 64 pt. Only the next four turns show images; later turns are solid-colour bubbles.
+    - Each bubble has a minutes pill. Alternative bubbles have a dashed ring and "+N min".
+    - The destination has a flag shape, and saved places show their icon.
+  - Area type words (Park, Water, Busy) are placed from `areas.json`.
+  - Top bar: minutes left and arrival time. Right column: north indicator and the compass button. There is no End route button. "Arrived" and "Finding position" states.
+- **Next turns** (V2.x): up to four strips stacked bottom to top, each with its minutes pill. Back button or swipe up returns.
+- **Compass mode** (V3.x):
+  - Inner ring: SwiftUI `Map` with `.imagery(elevation: .realistic)`, no labels. The camera is centred on the walker, about 60 m radius, with its heading from the true heading smoothed over 0.3 s. Route, alternatives and the street already walked are drawn as `MapPolyline`s, and the ring is clipped to a circle.
+  - The arrow points to the engine's arrow target, relative to heading.
+  - Solid outer ring: arcs for areas within 500 m by bearing, saved-place icons, the destination marker, and a blue turn icon at the bearing where the route leaves the inner ring.
+  - Top preview sheet: the first turn outside the ring, using its strip image, with minutes. Its lower edge arcs to meet the ring, with frosted glass, a grab bar and a shadow.
+  - `heading` is logged at most 2 Hz while compass mode is open.
+- **Transitions** (T1–T4): one `DragTransition` controller.
+  - The drag follows the finger. Letting go past 2/3, or flicking faster than a threshold, completes the change; otherwise it springs back.
+  - T2: each bubble's frame and corner radius interpolate to its strip, crossfading bubble image to strip image.
+  - T3: the sheet edge goes from arc to straight. If the next decision point is inside the ring, the ring becomes the first strip and the arrow shrinks into it; otherwise the sheet slides to the bottom.
+  - A completed change logs one `view` event with `via` (tap, back, swipe or pull). A spring-back logs nothing.
+- VoiceOver labels on every bubble and button (V0.4). Colour is never the only signal (V0.2). No metres or names anywhere (V0.1).
+
+**Tests**
+- XCUITests for AT17, driving each drag past 2/3, short of it and with a flick, and checking `view` events through a test-only log tap.
+- Claude in the Code tab runs simulated walks of each leg in the Simulator: AT3, AT4 and AT5 visually, plus screenshots for AT15 (online).
+
+**Exit gate:** on the iPhone, a simulated walk at ×5 through all views, with compass mode turning smoothly as the phone turns (AT16 at the desk).
+
+## Phase 5 — Lock screen, cues, control legs, background (spec week 5)
+
+**Build**
+- **Live Activity:**
+  - `ContentState` carries `dpId`, `imageName`, `minToTurn`, `minLeft`, `arrival`, `progress`, `glyph`, `altExtraMin` and `arrived`. The widget loads the image from the App Group.
+  - Lock-screen layout from the canvas. The Dynamic Island shows only minutes and the turn glyph.
+  - The image updates on `dp_pass` or a route switch. Minutes update when the whole-minute value changes, at most every 30 s. Each update logs `la_update`.
+  - The activity starts and ends with the leg.
+- **CuePlayer:** the path the spike chose, with the other one as fallback. Logs `cue` with `path`. The arrival vibration fires once.
+- **ControlLeg:**
+  - Check Google Maps is installed with `canOpenURL(comgooglemaps://)`, then log `leg_start` and `sync_flash`.
+  - Open the walking-navigation link to the leg's destination (the base on the way back) and log `gmaps_open{url, ok}`.
+  - If Google Maps is missing or the link fails, show an error on the run sheet and don't start the leg (G1).
+  - While Google Maps is in front, `LegRecorder` keeps logging in the background.
+- **BatteryMonitor** every 60 s. **LockMonitor** uses the detector the spike chose. `app_state` is logged on every foreground/background change.
+
+**Tests on the iPhone** (Mason in Xcode, results back to the Code tab)
+- AT6: an 11-minute simulated leg with the phone locked.
+- AT7: 10 lock/unlock cycles.
+- AT8: a control leg on a pack near Mason.
+- AT10: camera sync.
+- AT14: a full simulated session on battery, ending with at least 40%.
+
+**Exit gate:** every Simulator test passes, and AT6, AT7, AT8, AT10 and AT14 pass on the iPhone. The app is feature-complete on the Oslo dev pack.
+
+## Phase 6 — First real site pack and field readiness (once the study site is chosen)
+
+- Build the real pack with `tools/devpack` from the chosen routes: Google Maps' default walking route traced as `main`, decision points hand-marked. Import it, check the validation report, render, and tick every image.
+- On the iPhone at the site:
+  - AT2: images in photorealistic 3D, with no names and the arrow on the right exit.
+  - AT11: all four legs walked.
+  - AT15: the base map works offline.
+  - AT16: compass mode at 5 junctions.
+- Tune `site.json` thresholds (no rebuild needed). Install the pilot build (Release configuration).
+
+---
+
+## Verification
+
+**Commands (written into CLAUDE.md)**
+```bash
+swift test --package-path Packages/WayfarerKit
+```
+```bash
+xcodegen generate
+```
+```bash
+xcodebuild -scheme Wayfarer -destination 'platform=iOS Simulator,name=iPhone 16 Pro' build test
+```
+
+**Acceptance tests, by where they run**
+
+| Where | ATs |
+| --- | --- |
+| `swift test` (logic) | AT1, AT3, AT4, AT5, plus engine, validator and logger units |
+| Simulator: XCUITest and Claude tapping through | AT1 UI, AT2 (first pass), AT9, AT12, AT13, AT15 (online), AT17 |
+| iPhone at the desk (Xcode) | spike, AT6, AT7, AT14, AT16 (bench) |
+| iPhone in the field | AT8, AT10 (any pack near Mason); AT2, AT11, AT15 offline, AT16 at the study site |
+
+**Installing on the iPhone (end of every phase).**
+1. Run `xcodegen generate` and open `Wayfarer.xcodeproj`.
+2. Under Signing & Capabilities, choose your Personal Team for both targets. Confirm the App Group and Background Modes (Location). Live Activities is only an Info.plist key.
+3. Select the iPhone and Run. On first install, trust the developer profile on the phone.
+4. From Phase 5 on, use the Release configuration for anything walked outdoors.
+5. Re-run from Xcode at least every 7 days, because free-team builds expire.
+
+## Risks most likely to change the plan
+
+- **Lock event lag (AT7):** iOS may report a lock about 10 s late. The spike picks a detector that meets the 1 s target, or the spec falls back to counting locks from video.
+- **3D snapshots:** they may render flat, or `point(for:)` may be wrong under pitch. Fallbacks: an off-screen `MKMapView` render, and per-point override images.
+- **Mapbox offline with a bundled style:** if it doesn't work, the style moves to a Studio URI.
+- **Locked vibration:** falls back to a plain local notification. A Focus mode would silence it, because Time Sensitive isn't available on a free team. If neither path vibrates reliably while locked, joining the paid program ($99/yr) unlocks Time Sensitive; nothing else in the plan needs it.
+- **Free-team expiry:** if a build expires mid-session, the leg is lost. Re-install from Xcode the day before each session week, and add "build installed within 7 days" to the session checklist.
+- **Pack format:** it may differ from the config tab once that is available. The format is isolated in the `SitePack` module and `docs/site-pack-format.md`, so the change stays local.
