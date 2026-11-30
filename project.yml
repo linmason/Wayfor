@@ -35,6 +35,10 @@ targets:
     sources:
       - path: App/Wayfarer
       - path: App/Shared
+      # The Oslo development pack, copied into the app as a folder (Phase 2: loaded; Phase 3: installed).
+      - path: SitePacks/oslo-dev
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: WayfarerWidgets
       - package: MapboxMaps

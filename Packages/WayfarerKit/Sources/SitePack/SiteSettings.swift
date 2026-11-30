@@ -31,6 +31,19 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     public var snapshot: Snapshot
     public var faintStreets: Bool
     public var busyIncludesRoads: Bool
+    /// How far ahead of the last position (plus the walking distance since) a fix may snap.
+    /// Keeps loops and routes that pass themselves from jumping ahead (Phase 2 addition).
+    public var snapAhead_m: Double
+    /// Time constant of the walking-speed average used to time cues (Phase 2 addition).
+    public var speedSmoothing_s: Double
+    /// Below this smoothed speed the walker counts as standing, and cue timing uses
+    /// `walkingSpeed_mps` instead (Phase 2 addition).
+    public var standingSpeed_mps: Double
+    /// Validation target for an alternative's extra minutes (study plan §6): warns outside it.
+    public var altExtraMinutesMin: Double
+    public var altExtraMinutesMax: Double
+    /// Validation target for how much routes A and B may differ in length, in percent.
+    public var abLengthTolerance_pct: Double
 
     /// One vibration before a turning decision point: fires once, when time to the point is ≤ `s` or distance is ≤ `m`.
     public struct CueTrigger: Codable, Equatable, Sendable {
@@ -75,7 +88,9 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         walkingSpeed_mps: 1.35, arrival_m: 15, returnAlternatives: true,
         exitLookahead_m: 20, compassRadius_m: 60, compassArcRange_m: 500,
         headingSmoothing_s: 0.3, savedPlaceAttach_m: 40, offlineMargin_m: 300,
-        snapshot: .defaults, faintStreets: false, busyIncludesRoads: false
+        snapshot: .defaults, faintStreets: false, busyIncludesRoads: false,
+        snapAhead_m: 50, speedSmoothing_s: 3, standingSpeed_mps: 0.3,
+        altExtraMinutesMin: 2, altExtraMinutesMax: 4, abLengthTolerance_pct: 10
     )
 
     public init(
@@ -86,7 +101,9 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         walkingSpeed_mps: Double, arrival_m: Double, returnAlternatives: Bool,
         exitLookahead_m: Double, compassRadius_m: Double, compassArcRange_m: Double,
         headingSmoothing_s: Double, savedPlaceAttach_m: Double, offlineMargin_m: Double,
-        snapshot: Snapshot, faintStreets: Bool, busyIncludesRoads: Bool
+        snapshot: Snapshot, faintStreets: Bool, busyIncludesRoads: Bool,
+        snapAhead_m: Double, speedSmoothing_s: Double, standingSpeed_mps: Double,
+        altExtraMinutesMin: Double, altExtraMinutesMax: Double, abLengthTolerance_pct: Double
     ) {
         self.snap_m = snap_m
         self.turn_m = turn_m
@@ -114,6 +131,12 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         self.snapshot = snapshot
         self.faintStreets = faintStreets
         self.busyIncludesRoads = busyIncludesRoads
+        self.snapAhead_m = snapAhead_m
+        self.speedSmoothing_s = speedSmoothing_s
+        self.standingSpeed_mps = standingSpeed_mps
+        self.altExtraMinutesMin = altExtraMinutesMin
+        self.altExtraMinutesMax = altExtraMinutesMax
+        self.abLengthTolerance_pct = abLengthTolerance_pct
     }
 
     public init(from decoder: any Decoder) throws {
@@ -148,5 +171,11 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         snapshot = try value(.snapshot, d.snapshot)
         faintStreets = try value(.faintStreets, d.faintStreets)
         busyIncludesRoads = try value(.busyIncludesRoads, d.busyIncludesRoads)
+        snapAhead_m = try value(.snapAhead_m, d.snapAhead_m)
+        speedSmoothing_s = try value(.speedSmoothing_s, d.speedSmoothing_s)
+        standingSpeed_mps = try value(.standingSpeed_mps, d.standingSpeed_mps)
+        altExtraMinutesMin = try value(.altExtraMinutesMin, d.altExtraMinutesMin)
+        altExtraMinutesMax = try value(.altExtraMinutesMax, d.altExtraMinutesMax)
+        abLengthTolerance_pct = try value(.abLengthTolerance_pct, d.abLengthTolerance_pct)
     }
 }

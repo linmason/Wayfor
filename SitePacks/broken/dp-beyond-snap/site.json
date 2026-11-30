@@ -1,0 +1,13 @@
+{
+  "attribution" : "Routes derived from OpenStreetMap data, © OpenStreetMap contributors, ODbL",
+  "base" : {
+    "lat" : 59.911250000000003,
+    "lon" : 10.73385
+  },
+  "format" : 1,
+  "id" : "broken-dp-beyond-snap",
+  "name" : "Broken pack: dp-beyond-snap (expects E-DP-FAR)",
+  "settings" : {
+
+  }
+}

@@ -181,6 +181,33 @@ Wayfor/
 
 **Exit gate:** `swift test` is green, and the iPhone build is unchanged apart from loading `oslo-dev`.
 
+**Status (30 Nov): done.** `swift test` passes 109 tests in 6 targets, including AT1 (logic), AT3, AT4 and AT5. The app bundles `oslo-dev` and shows it as loaded in researcher mode, and its unit and UI tests still pass. Decisions and deviations, for review:
+
+- **Dev routes follow OpenStreetMap street centrelines, not a foot-routing service.**
+  - In Oslo, sidewalks are mapped as their own ways, so the FOSSGIS foot profile zigzags across the street at every junction. That would plant dozens of fake turns.
+  - `tools/devpack` routes on OSM centrelines with its own shortest-path search, the way Google Maps draws a walking route. Sidewalks cost 3× their length and stay only as connectors.
+  - OSM data is © OpenStreetMap contributors (ODbL); `site.json` carries the attribution.
+- **`oslo-dev`:** it validates with no errors and no warnings.
+
+  | Leg | Length | Decision points | Alternative |
+  | --- | --- | --- | --- |
+  | Route A (Rådhusgata → Kongens gate → Myntgata, toward Bjørvika) | 898 m | 6 | Park, through Kontraskjæret: +2 min, with the café |
+  | Route B (Kronprinsesse Märthas plass → Haakon VII's gate → into Slottsparken) | 903 m | 6 | Park, a loop through Slottsparken: +3 min |
+  | Practice loop | 339 m | 3 | — |
+
+  - Both alternatives are parks. No waterfront alternative fit 2–4 min: the quay round Akershus is 1.3 km, and the walk back up through the fortress is 335 m.
+  - The routes are longer than "about 750 m" so that A and B match within 10%.
+- **Alternatives are whole paths.** Each one is main before the branch, then the alternative, then main after the rejoin. Progress, minutes, each bubble's own minutes and switching all measure along these paths. `along_m` in logs is along the active path.
+- **Two log fields go beyond the spec table:**
+  - `dp_pass` has `via`: `gps` or `woz`.
+  - `route_switch` has `via`: `switch` (the 3-fix rule), `woz`, or `branch`/`rejoin`, logged when the walker enters or leaves an alternative's own section on the same path. So walking back onto main at the rejoin is logged too.
+- **A zone closes only on the pass, a path change, arrival, or a clear walk back.** A clear walk back means `along` dropping `backtrackMax_m` below the zone's start. Without this, 5–8 m of GPS noise logs enter/exit/enter at a zone's edge.
+- **Arrival on a loop counts only on its second half,** so the practice loop doesn't "arrive" at its start.
+- **GPS loss is a state in the engine (for views).** The `gps_lost` and `gps_back` lines come from `GPSWatchdog` in StudyLog, which Phase 3's recorder uses for both conditions, so they're never logged twice.
+- **Replay runs in walking time,** one fix per simulated second. ×2/×5/×10 is the app delivering the same fixes faster.
+- **New settings and one new validation error,** documented in `site-pack-format.md`:
+  - settings `snapAhead_m`, `speedSmoothing_s`, `standingSpeed_mps`, `altExtraMinutesMin`, `altExtraMinutesMax` and `abLengthTolerance_pct`
+  - error `E-NO-BRANCH`
 ## Phase 3 — Researcher mode, images, logging, export (spec week 3)
 
 **Build**

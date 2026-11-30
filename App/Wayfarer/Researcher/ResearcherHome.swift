@@ -36,6 +36,8 @@ struct ResearcherHome: View {
                     LabeledContent("Device", value: DeviceInfo.model)
                     LabeledContent("Mapbox token", value: DeviceInfo.hasMapboxToken ? "Present" : "Missing")
                     LabeledContent("App Group", value: AppGroup.isAvailable ? AppGroup.identifier : "Not available")
+                    LabeledContent("Dev pack", value: BundledDevPack.status)
+                        .accessibilityIdentifier("researcher.devpack")
                 }
             }
             .navigationTitle("Researcher")

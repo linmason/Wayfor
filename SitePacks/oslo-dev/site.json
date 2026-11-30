@@ -1,0 +1,13 @@
+{
+  "attribution" : "Routes derived from OpenStreetMap data, © OpenStreetMap contributors, ODbL",
+  "base" : {
+    "lat" : 59.911250000000003,
+    "lon" : 10.73385
+  },
+  "format" : 1,
+  "id" : "oslo-dev",
+  "name" : "Oslo development site",
+  "settings" : {
+
+  }
+}

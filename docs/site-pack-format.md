@@ -41,12 +41,13 @@ All `<trkseg>`s of a track are joined in order.
 | `foil` | e.g. `F1` | A junction near the route that is **not** on it, for the recognition test. Listed in the validation report, never drawn |
 | `place` | Internal only, never shown | A saved place. `<sym>` names its icon (`cafe`, `bench`, `viewpoint` …). Attaches to the nearest alternative within `savedPlaceAttach_m` (40 m) |
 
-**Decision-point numbering.** Within each route leg, decision points on `main` are renumbered `DP1…DPn` in walking order. Decision points on an alternative become `<altId>-DP1…`. On a return leg the numbering follows the return walking order, so return `DP1` is the outbound point nearest the destination. The validation report shows both names, and logs use the leg's own names.
+**Decision-point numbering.** Within each route leg, decision points on `main` are renumbered `DP1…DPn` in walking order. Decision points on an alternative become `<track name>-DP1…`, e.g. `alt-park-DP1`. On a return leg the numbering follows the return walking order, so return `DP1` is the outbound point nearest the destination. The validation report shows both names, and logs use the leg's own names.
 
 ### Return legs
 
 - If `route-X.return.gpx` exists, its `main` track is the return route. It may carry its own `decision` waypoints. If it carries none, the outbound decision waypoints within `snap_m` of the return line are used.
 - Otherwise the return route is route X's `main`, reversed, using the same decision waypoints.
+- Either way, the return leg's destination is the outbound `main`'s first point (the base end).
 - Alternatives on the return leg: when `returnAlternatives` is true, each outbound alternative is reversed, provided it branches from and rejoins the return line. One that doesn't is dropped with a warning.
 - Approach bearings and turn directions are re-derived for the return direction, so junction images are rendered from the side the walker arrives.
 
@@ -104,12 +105,27 @@ All `<trkseg>`s of a track are joined in order.
     "offlineMargin_m": 300,
     "snapshot": { "distance_m": 180, "pitch_deg": 55, "size_px": 600 },
     "faintStreets": false,
-    "busyIncludesRoads": false
+    "busyIncludesRoads": false,
+    "snapAhead_m": 50,
+    "speedSmoothing_s": 3,
+    "standingSpeed_mps": 0.3,
+    "altExtraMinutesMin": 2,
+    "altExtraMinutesMax": 4,
+    "abLengthTolerance_pct": 10
   }
 }
 ```
 
 Every setting is optional and falls back to the default shown. Values marked *proposed* in spec §5 (25 m accuracy, 15 m backtrack, 3 fixes to switch, 5 s off route, 15 s GPS loss) are defaults here too, to tune in the pilot. `cueSchedule` lists the vibrations before each turning decision point: each entry fires once, when time to the point is ≤ `s` **or** distance is ≤ `m`. The pilot replaces it with Google Maps' measured timing.
+
+**Added in Phase 2.** The engine needed these values, and thresholds live here, not in code:
+
+- `snapAhead_m`: a fix may snap at most this far ahead of the last position, plus the walking distance since then (`walkingSpeed_mps` × seconds). This stops a loop, such as the practice route, from jumping to its end, and stops a route that passes itself from skipping ahead.
+- `speedSmoothing_s`: the time constant of the walking-speed average used to time cues.
+- `standingSpeed_mps`: below this speed the walker counts as standing, so cues are timed with `walkingSpeed_mps` instead.
+- `altExtraMinutesMin`, `altExtraMinutesMax` and `abLengthTolerance_pct`: the study plan's targets behind W-ALT-MINUTES and W-AB-LENGTH.
+
+`site.json` may carry other keys, which are ignored. The dev packs add `attribution`.
 
 ## 4 Derived values
 
@@ -143,6 +159,12 @@ Every setting is optional and falls back to the default shown. Values marked *pr
 | E-MULTI-MAIN | `<file>`: more than one main route |
 | E-NO-DEST | `<file>`: no `destination` waypoint, or more than one |
 | E-DUP-NAME | `<file>`: duplicate waypoint name `<name>` |
+| E-NO-BRANCH | `<file>`: alternative `<id>` doesn't start on the main route (`<d>` m away, limit `snap_m`). Added in Phase 2 |
+
+Some cases report differently:
+
+- **A broken alternative's decision points:** if an alternative fails E-NO-BRANCH or E-NO-REJOIN, its decision points aren't also reported as E-DP-FAR, because the alternative itself is the problem.
+- **Return legs:** an alternative that doesn't fit the return route is only a warning (W-RETURN-ALT-DROPPED). Errors on a derived return leg name the file as `route-X.gpx (return)`.
 
 **Warnings do not block:**
 

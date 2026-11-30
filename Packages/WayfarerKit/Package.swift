@@ -22,15 +22,21 @@ let package = Package(
         .target(name: "SitePack", dependencies: ["GeoKit"]),
         // Logging: ordered JSONL lines, clocks, writer. Depends on nothing, so ControlLeg stays apart.
         .target(name: "StudyLog"),
-        // Navigation state machine (Phase 2).
+        // Navigation state machine.
         .target(name: "NavEngine", dependencies: ["GeoKit", "SitePack", "StudyLog"]),
-        // Simulated walks (Phase 2).
+        // Simulated walks.
         .target(name: "Replay", dependencies: ["GeoKit", "StudyLog"]),
         // Google Maps control legs. Spec G3: depends on StudyLog ONLY, never on NavEngine.
         .target(name: "ControlLeg", dependencies: ["StudyLog"]),
 
+        // Fixtures shared by the tests: a synthetic grid pack and the repo's SitePacks/.
+        .target(name: "TestSupport", dependencies: ["GeoKit", "SitePack"]),
+
         .testTarget(name: "GeoKitTests", dependencies: ["GeoKit"]),
-        .testTarget(name: "SitePackTests", dependencies: ["SitePack"]),
+        .testTarget(name: "SitePackTests", dependencies: ["SitePack", "TestSupport"]),
         .testTarget(name: "StudyLogTests", dependencies: ["StudyLog"]),
+        .testTarget(name: "ReplayTests", dependencies: ["Replay", "GeoKit"]),
+        .testTarget(name: "NavEngineTests", dependencies: ["NavEngine", "SitePack", "Replay", "StudyLog", "TestSupport"]),
+        .testTarget(name: "ControlLegTests", dependencies: ["ControlLeg", "StudyLog"]),
     ]
 )
