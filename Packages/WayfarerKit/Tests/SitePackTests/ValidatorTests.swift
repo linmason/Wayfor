@@ -135,7 +135,7 @@ struct ValidatorTests {
 
     @Test func routesWithDifferentDecisionPointCounts() {
         var b = F.routeA(mirror: true)
-        b.waypoints.removeAll { $0.name == "DP3" }
+        b.waypoints.removeAll { $0.name == "DP2" }
         let warnings = F.load(with("route-B.gpx", b)).report.warnings.map(\.message)
         #expect(warnings == ["Routes A and B have different decision-point counts (3 vs 2)"])
     }
@@ -153,7 +153,7 @@ struct ValidatorTests {
         #expect(issues(files) == ["W-ALT-NO-DP"])
         // The bubble goes at the alternative's point farthest from the main route.
         let alt = try #require(F.load(files).pack?.legs["A-out"]?.alternative("alt-park"))
-        #expect(Geo.distance(alt.bubble, F.p(-80, 160)) < 0.5)
+        #expect(Geo.distance(alt.bubble, F.p(-80, 175)) < 0.5)
     }
 
     @Test func routeStartingFarFromTheBase() {

@@ -171,6 +171,7 @@ public enum SitePackLoader {
             if leg.decisionPoints.isEmpty {
                 issue("E-NO-DECISION", "\(label): main route has no decision waypoints")
             }
+            checkBranches(leg, settings: settings, issue: issue)
             if let end = leg.main.end, Geo.distance(end, home) > settings.arrival_m {
                 issue("E-DEST-FAR", "\(label): destination is \(Self.metres(Geo.distance(end, home))) m from the route end (limit \(Self.metres(settings.arrival_m)) m)")
             }
@@ -268,9 +269,24 @@ public enum SitePackLoader {
         if isOutbound && leg.foils.isEmpty {
             issue("W-NO-FOILS", "\(file): no foil waypoints")
         }
+        checkBranches(leg, settings: settings, issue: issue)
         for alt in leg.alternatives
         where Double(alt.extraMinutes) < settings.altExtraMinutesMin || Double(alt.extraMinutes) > settings.altExtraMinutesMax {
             issue("W-ALT-MINUTES", "Alternative \(alt.id) costs \(alt.extraMinutes) extra min (target \(number(settings.altExtraMinutesMin))–\(number(settings.altExtraMinutesMax)))")
+        }
+    }
+
+    /// A junction image draws an alternative's arm at the decision point where it leaves the
+    /// main route, so a branch with no decision point there is shown in no image. A branch at the
+    /// leg's start is fine: nobody approaches it.
+    static func checkBranches(_ leg: RouteLeg, settings: SiteSettings, issue: (String, String) -> Void) {
+        for alt in leg.alternatives where alt.branchAlong > settings.zone_m {
+            let covered = leg.decisionPoints.contains {
+                alt.branchAlong >= $0.along - settings.zone_m && alt.branchAlong <= $0.along + settings.turn_m
+            }
+            guard !covered else { continue }
+            let nearest = leg.decisionPoints.map { abs($0.along - alt.branchAlong) }.min() ?? alt.branchAlong
+            issue("W-ALT-BRANCH-NO-DP", "\(leg.key): alternative \(alt.id) leaves the main route \(metres(nearest)) m from the nearest decision point, so no junction image shows it")
         }
     }
 

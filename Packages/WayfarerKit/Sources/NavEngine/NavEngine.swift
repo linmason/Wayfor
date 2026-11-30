@@ -135,6 +135,24 @@ public struct NavEngine: Sendable {
         refresh(position: nil)
     }
 
+    /// Picks up a leg after the app was killed (spec §8 Recovery): the path and the points
+    /// already passed come back without events, so nothing is logged twice. Position follows
+    /// from the next fix.
+    public mutating func restore(activePath: String, passed: [String]) {
+        if leg.path(activePath) != nil { state.activePath = activePath }
+        let known = Set(leg.pathIDs.flatMap { decisionPoints[$0] ?? [] }.map(\.point.name))
+        for name in passed where known.contains(name) && !passedNames.contains(name) {
+            passedNames.insert(name)
+            state.passed.append(name)
+        }
+        // Progress resumes at the last passed point on the restored path.
+        let along = decisionPoints[state.activePath]?.last { passedNames.contains($0.point.name) }?.along ?? 0
+        tracks[state.activePath]?.along = along
+        state.along_m = along
+        state.line = leg.lineName(onPath: state.activePath, at: along)
+        refresh(position: nil)
+    }
+
     // MARK: Inputs
 
     /// A new fix, usable or not. Unusable fixes (accuracy worse than `accuracyMax_m`) are only

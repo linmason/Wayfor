@@ -12,6 +12,15 @@ public struct LegClock: Sendable {
         startDate = Date()
     }
 
+    /// Picks up a leg that started at `startDate`, after the app was killed and relaunched
+    /// (spec §8 Recovery). The monotonic clock restarted with the process, so the time since the
+    /// start comes from the wall clock once, and counts monotonically from there.
+    public init(resuming startDate: Date, now: Date = Date()) {
+        let elapsed = max(now.timeIntervalSince(startDate), 0)
+        startInstant = ContinuousClock.now - .milliseconds(Int64((elapsed * 1000).rounded()))
+        self.startDate = startDate
+    }
+
     /// The wall clock and monotonic milliseconds for an event happening now.
     public func stamp() -> (t: Date, ms: Int64) {
         let elapsed = ContinuousClock.now - startInstant

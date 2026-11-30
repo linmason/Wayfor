@@ -173,9 +173,10 @@ struct EngineRuleTests {
         _ = engine.handle(fix(1000, Fixtures.p(0, 10)))
         #expect(engine.apply(.setLine("alt-park")) == [.woz(action: "set_line:alt-park", dp: "DP1")])
         #expect(engine.state.activePath == "alt-park")
-        #expect(engine.state.nextDecisionPoint?.name == "alt-park-DP1")
+        // The alternative leaves at DP1, so DP1 is still next on its path.
+        #expect(engine.state.nextDecisionPoint?.name == "DP1")
         // Walking into the alternative's own section logs the line change.
-        let into = engine.handle(fix(2000, Fixtures.p(-40, 40)))
+        let into = engine.handle(fix(60_000, Fixtures.p(-40, 100)))
         #expect(into.contains(.routeSwitch(from: "main", to: "alt-park", via: "branch")))
         #expect(engine.apply(.fireCue) == [.woz(action: "fire_cue", dp: "alt-park-DP1"), .cue(dp: "alt-park-DP1", kind: "woz")])
         #expect(engine.apply(.flagAssisted) == [.woz(action: "flag_assisted", dp: "alt-park-DP1")])
@@ -237,5 +238,25 @@ struct LegLogTests {
         }
         let kinds = Set(lines.compactMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])?["ev"] as? String })
         #expect(kinds.isSuperset(of: ["leg_start", "sync_flash", "loc", "zone", "dp_pass", "cue", "route_switch", "arrive", "leg_end"]))
+    }
+}
+
+struct EngineRestoreTests {
+    @Test func restoreBringsBackPassesWithoutEvents() throws {
+        let pack = Grid.pack
+        let leg = try #require(pack.legs["A-out"])
+        var engine = NavEngine(leg: leg, settings: pack.settings)
+        engine.restore(activePath: "alt-park", passed: ["DP1", "nope"])
+        #expect(engine.state.activePath == "alt-park")
+        #expect(engine.state.passed == ["DP1"])
+        #expect(engine.state.nextDecisionPoint?.name == "alt-park-DP1")
+        #expect(abs(engine.state.along_m - 100) < 0.5)
+        // Walking on along the alternative passes its own point, not DP1 again.
+        var drive = Drive(leg: leg, settings: pack.settings)
+        drive.engine = engine
+        let alt = try #require(leg.alternative("alt-park"))
+        let rest = Polyline(alt.path.slice(from: 100, to: alt.path.length))
+        drive.run(Replay.run(ReplayScript(path: rest, speed_mps: pack.settings.walkingSpeed_mps)))
+        #expect(drive.passes == ["alt-park-DP1", "DP3"])
     }
 }

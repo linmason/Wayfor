@@ -44,6 +44,10 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     public var altExtraMinutesMax: Double
     /// Validation target for how much routes A and B may differ in length, in percent.
     public var abLengthTolerance_pct: Double
+    /// How much of the approach, the exit and each alternative arm a junction image draws (Phase 3).
+    public var overlayArm_m: Double
+    /// Base-map areas within this distance of an alternative are listed in the validation report (Phase 3).
+    public var areaNear_m: Double
 
     /// One vibration before a turning decision point: fires once, when time to the point is ≤ `s` or distance is ≤ `m`.
     public struct CueTrigger: Codable, Equatable, Sendable {
@@ -90,7 +94,8 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         headingSmoothing_s: 0.3, savedPlaceAttach_m: 40, offlineMargin_m: 300,
         snapshot: .defaults, faintStreets: false, busyIncludesRoads: false,
         snapAhead_m: 50, speedSmoothing_s: 3, standingSpeed_mps: 0.3,
-        altExtraMinutesMin: 2, altExtraMinutesMax: 4, abLengthTolerance_pct: 10
+        altExtraMinutesMin: 2, altExtraMinutesMax: 4, abLengthTolerance_pct: 10,
+        overlayArm_m: 60, areaNear_m: 30
     )
 
     public init(
@@ -103,7 +108,8 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         headingSmoothing_s: Double, savedPlaceAttach_m: Double, offlineMargin_m: Double,
         snapshot: Snapshot, faintStreets: Bool, busyIncludesRoads: Bool,
         snapAhead_m: Double, speedSmoothing_s: Double, standingSpeed_mps: Double,
-        altExtraMinutesMin: Double, altExtraMinutesMax: Double, abLengthTolerance_pct: Double
+        altExtraMinutesMin: Double, altExtraMinutesMax: Double, abLengthTolerance_pct: Double,
+        overlayArm_m: Double, areaNear_m: Double
     ) {
         self.snap_m = snap_m
         self.turn_m = turn_m
@@ -137,6 +143,8 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         self.altExtraMinutesMin = altExtraMinutesMin
         self.altExtraMinutesMax = altExtraMinutesMax
         self.abLengthTolerance_pct = abLengthTolerance_pct
+        self.overlayArm_m = overlayArm_m
+        self.areaNear_m = areaNear_m
     }
 
     public init(from decoder: any Decoder) throws {
@@ -177,5 +185,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         altExtraMinutesMin = try value(.altExtraMinutesMin, d.altExtraMinutesMin)
         altExtraMinutesMax = try value(.altExtraMinutesMax, d.altExtraMinutesMax)
         abLengthTolerance_pct = try value(.abLengthTolerance_pct, d.abLengthTolerance_pct)
+        overlayArm_m = try value(.overlayArm_m, d.overlayArm_m)
+        areaNear_m = try value(.areaNear_m, d.areaNear_m)
     }
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="wayfarer-devpack" xmlns="http://www.topografix.com/GPX/1/1">
-  <wpt lat="59.9110116" lon="10.7365997"><name>DP1</name><type>decision</type></wpt>
+  <wpt lat="59.9109316" lon="10.7353155"><name>DP1</name><type>decision</type></wpt>
   <wpt lat="59.9104395" lon="10.7386614"><name>DP2</name><type>decision</type></wpt>
   <wpt lat="59.9101709" lon="10.7397444"><name>DP3</name><type>decision</type></wpt>
   <wpt lat="59.9097557" lon="10.7414760"><name>DP4</name><type>decision</type></wpt>

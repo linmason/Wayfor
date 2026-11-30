@@ -237,6 +237,42 @@ Wayfor/
 
 **Exit gate:** Simulator tests are green. On the iPhone, import the pack from Files or AirDrop, render, preview, and export a simulated test run.
 
+**Status (1 Dec): Simulator part done.**
+
+- **Tests:** `swift test`, the app's unit tests (including AT9 export and recovery) and the UI tests (AT1, AT12, AT13) pass.
+- **AT2** waits for real imagery: MapKit tiles don't load on this Mac's network.
+- **The iPhone half of the exit gate** is Mason's: import from Files or AirDrop, render, preview, and export a simulated test run.
+
+Decisions and deviations, for review:
+
+- **Junction images:**
+  - The MapKit snapshotter is the default, behind `JunctionRenderer`. Spike #5 can still swap it for an off-screen map view.
+  - If a snapshot fails, the image falls back to a plain backdrop marked "No imagery", so the overlay and variants can still be checked. Those images can't be ticked, except in test launches (`-WFAcceptPlainImages`).
+  - Sizes: bubble 600 × 600 px, strip 1200 × 480 px, lock image 300 × 300 px. The lock size waits for spike #2.
+  - `manifest.json` beside the images records imagery, override or plain.
+- **One preview tick per junction,** covering its three variants, which the preview shows together. That's 31 ticks for `oslo-dev` instead of 93.
+- **New validation warning `W-ALT-BRANCH-NO-DP`.**
+  - A junction image draws an alternative's arm only at the decision point where it leaves. An alternative branching away from any decision point would appear in no image.
+  - `oslo-dev` route A was changed so its alternative leaves at DP1.
+- **Participant mode during a leg is a stand-in until Phase 4.** It shows the next junction's bubble, the turn and the minutes; the corner gate and leg panel are final.
+- **Phase 5 pieces are stubbed:**
+  - Google Maps legs log like control legs, but don't hand off to Google Maps yet.
+  - Cue events are logged with `path: "none"`.
+  - Lock and unlock come from protected-data notifications until spike #4 picks a detector.
+- **Every leg-panel action flags the leg assisted** and counts in `fallbackCount` (AT12, W2).
+- **Simulated legs run on a sped-up clock:** at ×5, `ms` in the test-run log advances five times as fast, so fixes, ticks and locks share one timeline.
+  - At the end of the replay, the walker stands at the destination until the leg is ended.
+  - Test runs are written to `Documents/TestRuns/` and never enter a session folder.
+- **Recovery:** the session record saves the active path and passed points as they happen. On relaunch the leg resumes in the same file with `app_restart`, `ms` carries on from the leg start, and no point is passed twice.
+- **Test hooks (Debug only):** `-WFRenderer plain`, `-WFAcceptPlainImages` and `-WFUITestGate`. The last exists because XCUITest can't do a two-finger long-press.
+- **Checked by hand on the Simulator:**
+  - The base map downloads, and `areas.json` reads 533 park, 245 water and 40 busy pieces.
+  - All 93 images render at their sizes, and the overlay draws correctly: approach, exit arrow, dashed arm, and the navy arm with "+2 min" on the lock image.
+  - The preview steps through every junction.
+- **Open:**
+  - Mapbox returns an area once for each tile it overlaps, so `areas.json` holds duplicates. That's harmless for arcs and the report, but worth merging later.
+  - The preview's MapKit route line can't be seen on this Mac (no MapKit tiles). Check it on the iPhone, or switch that map to the Mapbox base map.
+
 ## Phase 4 — Participant views and transitions (spec week 4)
 
 **Build**

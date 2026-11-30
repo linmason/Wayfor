@@ -18,8 +18,8 @@ public enum Fixtures {
     /// Route A on the grid, base at (0, 0):
     ///
     ///     main: (0,0) → (0,100) right → (100,100) left → (100,250); DP3 straight at (100,175)
-    ///     alt-park: leaves at (0,40), west to (-80,40), north to (-80,160) [its DP, right turn],
-    ///               east to rejoin at (100,160). 380 m against 220 m of main: 2 extra minutes.
+    ///     alt-park: leaves at DP1 (0,100), west to (-80,100), north to (-80,175) [its DP, right
+    ///               turn], east to rejoin at DP3 (100,175). 335 m against 175 m of main: 2 extra minutes.
     ///
     /// Route B is route A mirrored north–south, so lengths and counts match and nothing warns.
     public static func routeA(mirror: Bool = false) -> GPXDocument {
@@ -27,13 +27,13 @@ public enum Fixtures {
         return GPXDocument(
             tracks: [
                 .init(name: "main", points: [q(0, 0), q(0, 100), q(100, 100), q(100, 250)]),
-                .init(name: "alt-park", type: "park", points: [q(0, 40), q(-80, 40), q(-80, 160), q(100, 160)]),
+                .init(name: "alt-park", type: "park", points: [q(0, 100), q(-80, 100), q(-80, 175), q(100, 175)]),
             ],
             waypoints: [
                 .init(coordinate: q(0, 100), name: "DP1", type: "decision"),
                 .init(coordinate: q(100, 100), name: "DP2", type: "decision"),
                 .init(coordinate: q(100, 175), name: "DP3", type: "decision"),
-                .init(coordinate: q(-80, 160), name: "P1", type: "decision"),
+                .init(coordinate: q(-80, 175), name: "P1", type: "decision"),
                 .init(coordinate: q(100, 250), name: "End", type: "destination"),
                 .init(coordinate: q(50, 30), name: "F1", type: "foil"),
                 .init(coordinate: q(160, 120), name: "F2", type: "foil"),

@@ -25,7 +25,7 @@ let package = Package(
         // Navigation state machine.
         .target(name: "NavEngine", dependencies: ["GeoKit", "SitePack", "StudyLog"]),
         // Simulated walks.
-        .target(name: "Replay", dependencies: ["GeoKit", "StudyLog"]),
+        .target(name: "Replay", dependencies: ["GeoKit", "StudyLog", "SitePack"]),
         // Google Maps control legs. Spec G3: depends on StudyLog ONLY, never on NavEngine.
         .target(name: "ControlLeg", dependencies: ["StudyLog"]),
 
@@ -35,7 +35,7 @@ let package = Package(
         .testTarget(name: "GeoKitTests", dependencies: ["GeoKit"]),
         .testTarget(name: "SitePackTests", dependencies: ["SitePack", "TestSupport"]),
         .testTarget(name: "StudyLogTests", dependencies: ["StudyLog"]),
-        .testTarget(name: "ReplayTests", dependencies: ["Replay", "GeoKit"]),
+        .testTarget(name: "ReplayTests", dependencies: ["Replay", "GeoKit", "SitePack", "TestSupport"]),
         .testTarget(name: "NavEngineTests", dependencies: ["NavEngine", "SitePack", "Replay", "StudyLog", "TestSupport"]),
         .testTarget(name: "ControlLegTests", dependencies: ["ControlLeg", "StudyLog"]),
     ]

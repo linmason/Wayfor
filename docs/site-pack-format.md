@@ -111,7 +111,9 @@ All `<trkseg>`s of a track are joined in order.
     "standingSpeed_mps": 0.3,
     "altExtraMinutesMin": 2,
     "altExtraMinutesMax": 4,
-    "abLengthTolerance_pct": 10
+    "abLengthTolerance_pct": 10,
+    "overlayArm_m": 60,
+    "areaNear_m": 30
   }
 }
 ```
@@ -124,6 +126,11 @@ Every setting is optional and falls back to the default shown. Values marked *pr
 - `speedSmoothing_s`: the time constant of the walking-speed average used to time cues.
 - `standingSpeed_mps`: below this speed the walker counts as standing, so cues are timed with `walkingSpeed_mps` instead.
 - `altExtraMinutesMin`, `altExtraMinutesMax` and `abLengthTolerance_pct`: the study plan's targets behind W-ALT-MINUTES and W-AB-LENGTH.
+
+**Added in Phase 3:**
+
+- `overlayArm_m`: how much of the approach, the exit and each alternative arm a junction image draws.
+- `areaNear_m`: base-map areas within this distance of an alternative are listed in the validation report.
 
 `site.json` may carry other keys, which are ignored. The dev packs add `attribution`.
 
@@ -178,6 +185,7 @@ Some cases report differently:
 | W-ALT-NO-DP | Alternative `<id>` has no decision point; its bubble goes at its farthest point |
 | W-START-FAR | `<file>`: route starts `<d>` m from the base |
 | W-RETURN-ALT-DROPPED | Alternative `<id>` doesn't fit the return route and is left off it |
+| W-ALT-BRANCH-NO-DP | `<leg>`: alternative `<id>` leaves the main route `<d>` m from the nearest decision point, so no junction image shows it. A junction image draws an alternative's arm only at the decision point where it leaves (within `zone_m` before to `turn_m` after). A branch at the leg's start is exempt. Added in Phase 3 |
 
 The report also lists each leg's length, decision points with turn direction, alternatives with extra minutes, foils, and the base-map areas near each alternative (once `areas.json` is extracted).
 
@@ -187,4 +195,5 @@ These sit beside the pack in the app's container and never go back into the pack
 
 - `areas.json`: parks, water and busy polygons read once from Mapbox Streets v8 (spec §6.2 B2).
 - `AppGroup/Images/<packSHA>/<routeLeg>-<DP>-{bubble,strip,lock}.png`: junction images (spec §6.3).
-- `checks.json`: which images the researcher has ticked in preview.
+- `checks.json`: which junctions the researcher has ticked in the preview. One tick covers a junction's three variants, which the preview shows together.
+- The images themselves live in `AppGroup/Images/<packSHA>/`, beside a `manifest.json` recording which images have real imagery, which are overrides, and which fell back to the plain "No imagery" backdrop.

@@ -11,6 +11,11 @@ struct WayfarerApp: App {
             RootView()
                 .environment(model)
                 .environment(model.diagnostics)
+                .environment(model.study)
+                // A site pack zip sent with AirDrop, or opened from Files (spec §8 step 1).
+                .onOpenURL { url in
+                    _ = try? model.study.packs.install(from: url)
+                }
         }
     }
 }
@@ -31,13 +36,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(StudyModel.self) private var study
 
     var body: some View {
-        switch model.screen {
-        case .start:
-            StartScreen()
-        case .researcher:
-            ResearcherHome()
+        if let runner = study.runner {
+            // Participant mode while a leg runs; the leg panel is the only way out.
+            LegScreen(runner: runner)
+        } else {
+            switch model.screen {
+            case .start:
+                StartScreen()
+            case .researcher:
+                ResearcherHome()
+            }
         }
     }
 }

@@ -26,15 +26,15 @@ struct DerivedValuesTests {
     @Test func alternativeGeometryMinutesAndPlace() throws {
         let alt = try #require(try pack().legs["A-out"]?.alternative("alt-park"))
         #expect(alt.type == "park")
-        #expect(abs(alt.branchAlong - 40) < 0.5)
-        #expect(abs(alt.rejoinAlong - 260) < 0.5)
+        #expect(abs(alt.branchAlong - 100) < 0.5)
+        #expect(abs(alt.rejoinAlong - 275) < 0.5)
         #expect(abs(alt.extraMetres - 160) < 1)
         #expect(alt.extraMinutes == 2)
-        // The whole path: 40 m of main, the 380 m alternative, then the last 90 m of main.
+        // The whole path: 100 m of main, the 335 m alternative, then the last 75 m of main.
         #expect(abs(alt.path.length - 510) < 1)
         #expect(alt.decisionPoints.map(\.name) == ["alt-park-DP1"])
         #expect(alt.decisionPoints[0].turn == .right)
-        #expect(Geo.distance(alt.bubble, F.p(-80, 160)) < 0.5)
+        #expect(Geo.distance(alt.bubble, F.p(-80, 175)) < 0.5)
         #expect(alt.place?.name == "Cafe")
         #expect(alt.place?.symbol == "cafe")
     }
@@ -43,10 +43,10 @@ struct DerivedValuesTests {
         let leg = try #require(try pack().legs["A-out"])
         let alt = try #require(leg.alternative("alt-park"))
         let onPath = leg.decisionPoints(onPath: "alt-park")
-        // DP1 and DP2 lie on the part of main the alternative skips.
-        #expect(onPath.map(\.point.name) == ["alt-park-DP1", "DP3"])
-        #expect(abs(onPath[0].along - (alt.sectionStart + 200)) < 0.5)
-        #expect(abs(onPath[1].along - (alt.sectionEnd + 15)) < 0.5)
+        // DP2 lies on the part of main the alternative skips; DP1 and DP3 are where it leaves and rejoins.
+        #expect(onPath.map(\.point.name) == ["DP1", "alt-park-DP1", "DP3"])
+        #expect(abs(onPath[1].along - (alt.sectionStart + 155)) < 0.5)
+        #expect(abs(onPath[2].along - alt.sectionEnd) < 0.5)
         #expect(leg.lineName(onPath: "alt-park", at: 30) == "main")
         #expect(leg.lineName(onPath: "alt-park", at: alt.sectionStart + 100) == "alt-park")
         #expect(leg.lineName(onPath: "alt-park", at: alt.sectionEnd + 5) == "main")
@@ -66,8 +66,8 @@ struct DerivedValuesTests {
         #expect(abs(Geo.signedAngle(from: 180, to: back.decisionPoints[1].approachBearing)) < 1)
         // The alternative is reversed and fits.
         let alt = try #require(back.alternative("alt-park"))
-        #expect(abs(alt.branchAlong - 90) < 0.5)
-        #expect(abs(alt.rejoinAlong - 310) < 0.5)
+        #expect(abs(alt.branchAlong - 75) < 0.5)
+        #expect(abs(alt.rejoinAlong - 250) < 0.5)
         #expect(alt.decisionPoints.map(\.turn) == [.left])
     }
 

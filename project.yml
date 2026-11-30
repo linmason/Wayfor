@@ -35,15 +35,16 @@ targets:
     sources:
       - path: App/Wayfarer
       - path: App/Shared
-      # The Oslo development pack, copied into the app as a folder (Phase 2: loaded; Phase 3: installed).
-      - path: SitePacks/oslo-dev
+      # The dev packs, copied into the app as a folder: oslo-dev for -WFInstallPack and the
+      # Install button, broken/* for the AT1 UI test.
+      - path: SitePacks
         type: folder
         buildPhase: resources
     dependencies:
       - target: WayfarerWidgets
       - package: MapboxMaps
       - package: WayfarerKit
-        products: [GeoKit, SitePack, StudyLog]
+        products: [GeoKit, SitePack, StudyLog, NavEngine, Replay]
     info:
       path: App/Wayfarer/Info.plist
       properties:

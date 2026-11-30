@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import os
+import Replay
 
 /// App-wide state: which top-level screen shows, and the launch options.
 @Observable
@@ -16,6 +17,7 @@ final class AppModel {
     let launch: LaunchOptions
     let passcodes = PasscodeStore()
     let diagnostics = DiagnosticsModel()
+    let study = StudyModel()
     /// A spike check to open straight away (`-WFRunSpike`, Debug only).
     private var pendingSpike: SpikeCheck?
 
@@ -28,6 +30,8 @@ final class AppModel {
         launch = LaunchOptions()
         #endif
         applyLaunchOptions()
+        // A leg the app was killed during carries on (spec §8 Recovery).
+        study.resumeInterruptedLeg()
     }
 
     func unlockResearcher() {
@@ -55,11 +59,20 @@ final class AppModel {
                 logger.error("-WFPasscode could not be stored: \(String(describing: error), privacy: .public)")
             }
         }
+        if launch.plainRenderer {
+            study.images.renderer = PlainBackdropRenderer(reason: "-WFRenderer plain")
+        }
         if let pack = launch.installPack {
-            logger.notice("-WFInstallPack \(pack, privacy: .public): pack import arrives in Phase 3")
+            do {
+                let item = try study.packs.installBundled(pack)
+                study.packs.activate(item.id)
+            } catch {
+                logger.error("-WFInstallPack \(pack, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
         }
         if let sim = launch.autoSim {
-            logger.notice("-WFAutoSim \(sim.routeLeg, privacy: .public) ×\(sim.speed): simulated walks arrive in Phase 3")
+            study.startSimulation(routeLeg: sim.routeLeg, plan: SimulationPlan(), speed: sim.speed)
+            if let error = study.lastError { logger.error("-WFAutoSim: \(error, privacy: .public)") }
         }
         if let name = launch.runSpike {
             if let check = SpikeCheck(launchName: name) {
