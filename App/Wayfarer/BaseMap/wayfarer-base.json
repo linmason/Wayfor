@@ -1,0 +1,54 @@
+{
+  "version": 8,
+  "name": "Wayfarer base",
+  "metadata": {
+    "wayfarer:note": "Spec §6.2: parks, water and busy areas as tints on Mapbox Streets v8. No labels, POIs, buildings or transit, so the style needs no glyphs or sprite. Streets are hidden unless the faintStreets setting turns them on."
+  },
+  "sources": {
+    "streets": {
+      "type": "vector",
+      "url": "mapbox://mapbox.mapbox-streets-v8"
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": { "background-color": "#F1EEE8" }
+    },
+    {
+      "id": "busy",
+      "type": "fill",
+      "source": "streets",
+      "source-layer": "landuse",
+      "filter": ["==", ["get", "class"], "commercial_area"],
+      "paint": { "fill-color": "#F7DDBF" }
+    },
+    {
+      "id": "park",
+      "type": "fill",
+      "source": "streets",
+      "source-layer": "landuse",
+      "filter": ["match", ["get", "class"], ["park", "grass", "wood", "pitch"], true, false],
+      "paint": { "fill-color": "#C8E3B6" }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "streets",
+      "source-layer": "water",
+      "paint": { "fill-color": "#B4D4EE" }
+    },
+    {
+      "id": "streets-faint",
+      "type": "line",
+      "source": "streets",
+      "source-layer": "road",
+      "layout": { "visibility": "none", "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.5, 17, 3]
+      }
+    }
+  ]
+}

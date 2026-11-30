@@ -1,0 +1,150 @@
+# XcodeGen spec. Generate the project with `xcodegen generate`.
+# Wayfarer.xcodeproj is generated and git-ignored: change this file, never the .pbxproj.
+name: Wayfarer
+
+options:
+  createIntermediateGroups: true
+  groupSortPosition: top
+  developmentLanguage: en
+
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+
+packages:
+  MapboxMaps:
+    url: https://github.com/mapbox/mapbox-maps-ios.git
+    exactVersion: 11.35.2
+  WayfarerKit:
+    path: Packages/WayfarerKit
+
+targets:
+  Wayfarer:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/Wayfarer
+      - path: App/Shared
+    dependencies:
+      - target: WayfarerWidgets
+      - package: MapboxMaps
+      - package: WayfarerKit
+        products: [GeoKit, SitePack, StudyLog]
+    info:
+      path: App/Wayfarer/Info.plist
+      properties:
+        CFBundleDisplayName: Wayfarer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSupportsIndirectInputEvents: true
+        ITSAppUsesNonExemptEncryption: false
+        NSLocationWhenInUseUsageDescription: Wayfarer uses your location to guide you along the study route and to record the walk for the study.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Wayfarer keeps recording the walk while the phone is locked or another app is in front.
+        UIBackgroundModes: [location]
+        NSSupportsLiveActivities: true
+        LSApplicationQueriesSchemes: [comgooglemaps]
+        # Mapbox reads its public token from here. The value comes from Config/Secrets.xcconfig.
+        MBXAccessToken: $(MAPBOX_TOKEN)
+        WFAppGroup: $(WF_APP_GROUP)
+        # Site packs arrive as a folder or a zip, from Files or AirDrop (Phase 3).
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Site pack
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.zip-archive, public.folder]
+    entitlements:
+      path: App/Wayfarer/Wayfarer.entitlements
+      properties:
+        com.apple.security.application-groups: [$(WF_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WF_BUNDLE_ID)
+        PRODUCT_NAME: Wayfarer
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        ENABLE_PREVIEWS: YES
+
+  WayfarerWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/WayfarerWidgets
+      - path: App/Shared
+    info:
+      path: App/WayfarerWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Wayfarer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WFAppGroup: $(WF_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: App/WayfarerWidgets/WayfarerWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [$(WF_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WF_WIDGET_BUNDLE_ID)
+        PRODUCT_NAME: WayfarerWidgets
+        SKIP_INSTALL: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+
+  WayfarerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: App/WayfarerTests
+    dependencies:
+      - target: Wayfarer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WF_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  WayfarerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: App/WayfarerUITests
+    dependencies:
+      - target: Wayfarer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WF_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Wayfarer:
+    build:
+      targets:
+        Wayfarer: all
+        WayfarerTests: [test]
+        WayfarerUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - WayfarerTests
+        - WayfarerUITests
+    profile:
+      config: Release
+    archive:
+      config: Release

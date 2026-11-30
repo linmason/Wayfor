@@ -12,11 +12,11 @@ This is an iOS prototype for a paired-walk field study. It is compared against G
 ## Phase status
 
 - [x] Phase 0: docs, plan, format and this file committed
-- [ ] Phase 1a: scaffold, app shell, Diagnostics screen; Simulator spike checks #5 (Flyover snapshots) and #9 (Mapbox online/offline)
+- [x] Phase 1a: scaffold, app shell, Diagnostics screen; Simulator spike checks #5 (Flyover snapshots) and #9 (Mapbox online/offline). #9 passed. #5 was inconclusive because MapKit tiles don't load on this Mac's network; re-run it with Phase 1b.
 - [ ] Phase 2: WayfarerKit core logic + Oslo dev pack + broken packs
 - [ ] Phase 3: researcher mode, junction images, logging, export
 - [ ] Phase 4: participant views + transitions
-- [ ] Phase 1b: iPhone spike (#1–4, #6–8) once the phone is registered → record results in `docs/spike-results.md`. **Must be done before Phase 5.**
+- [ ] Phase 1b: iPhone spike (#1–4, #6–8, plus a #5 re-run) once the phone is registered → record results in `docs/spike-results.md`. **Must be done before Phase 5.**
 - [ ] Phase 5: Live Activity, cues, Google Maps control legs, background
 - [ ] Phase 6: first real site pack, field readiness
 
@@ -26,6 +26,8 @@ This is an iOS prototype for a paired-walk field study. It is compared against G
 - `Config/Base.xcconfig`: bundle IDs, team and App Group. `Config/Secrets.xcconfig` is git-ignored and holds `MAPBOX_TOKEN = pk.…`.
 - `Packages/WayfarerKit`: pure Swift logic, in the modules GeoKit, SitePack, NavEngine, StudyLog, Replay and ControlLeg.
 - `App/Wayfarer` (SwiftUI app), `App/WayfarerWidgets` (Live Activity), `App/Shared` (code built into both).
+- `App/Wayfarer/Researcher/Diagnostics`: the week-1 spike runners, one per check (#1–9). Results are recorded in `docs/spike-results.md`.
+- `App/Wayfarer/BaseMap/wayfarer-base.json`: the bundled Mapbox style (Streets v8, tints only).
 - `SitePacks/oslo-dev`, `SitePacks/broken/*`: development data only. `tools/devpack`: pack builder.
 
 ## Commands
@@ -42,10 +44,21 @@ xcodebuild -scheme Wayfarer -destination 'platform=iOS Simulator,name=iPhone 16 
 
 Scheme: `Wayfarer`. Test targets: `WayfarerTests` (unit, needs the app) and `WayfarerUITests`.
 
+Xcode 27.2 doesn't create an iPhone 16 Pro Simulator (the study phone), so create it once:
+
+```bash
+xcrun simctl create "iPhone 16 Pro" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2
+```
+
 Launch arguments for Simulator automation (Debug builds only):
 - `-WFPasscode 000000`: sets the researcher passcode.
 - `-WFInstallPack oslo-dev`: installs the bundled dev pack.
 - `-WFAutoSim <routeLeg> <speed>`: starts a simulated walk straight away, e.g. `-WFAutoSim A-out 5`.
+- `-WFRunSpike <check>`: opens Diagnostics and runs one spike check, e.g. `-WFRunSpike flyover` or `-WFRunSpike mapbox`. Results go to `Documents/Spike/` in the app container (`xcrun simctl get_app_container booted <bundle id> data`).
+
+`-WFInstallPack` and `-WFAutoSim` are parsed already, but they only take effect from Phase 3.
+
+Toolchain: Xcode 27.2 (iOS 27.2 SDK) on macOS 27. Mapbox Maps 11.35.2 via SPM, which needs no secret download token.
 
 ## Where each acceptance test runs
 

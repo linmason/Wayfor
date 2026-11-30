@@ -4,7 +4,7 @@
 // Your app's bundle ID: any reverse-domain name you own or that is unique to you.
 // Change it here only; the other IDs are derived from it.
 // Xcode registers it with Apple automatically the first time you run on the iPhone.
-WF_BUNDLE_ID = io.github.linmason.wayfarer
+WF_BUNDLE_ID = com.linmason.wayfor
 
 WF_WIDGET_BUNDLE_ID = $(WF_BUNDLE_ID).widgets
 WF_APP_GROUP = group.$(WF_BUNDLE_ID)
