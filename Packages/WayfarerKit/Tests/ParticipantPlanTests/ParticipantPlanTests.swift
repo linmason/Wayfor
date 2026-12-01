@@ -208,3 +208,45 @@ struct StageBubbleTests {
         #expect(perJunction.values.allSatisfy { $0 <= 10 })
     }
 }
+
+/// Pills sit outside the fused bubbles (Mason, 2 Dec).
+struct PillPlacementTests {
+    typealias D = PillPlacement.Disc
+    let pill = (width: 90.0, height: 30.0)
+
+    @Test func aLoneBubbleKeepsItsPillAbove() throws {
+        let boxes = PillPlacement.place(discs: [D(x: 200, y: 400, r: 66)], sizes: [pill])
+        let box = try #require(boxes[0])
+        #expect(abs(box.x - 200) < 0.001)
+        #expect(abs(box.y - (400 - 66 - PillPlacement.gap - 15)) < 0.001)
+    }
+
+    @Test func pillsInAFusedClusterStayOutsideEveryBubble() throws {
+        // Three overlapping turns stacked up the screen, like a run of close junctions.
+        let discs = [D(x: 200, y: 500, r: 66), D(x: 215, y: 400, r: 42), D(x: 190, y: 330, r: 42)]
+        let boxes = PillPlacement.place(discs: discs, sizes: [pill, pill, pill]).map { try! #require($0) }
+        for (i, box) in boxes.enumerated() {
+            #expect(discs.allSatisfy { !box.overlaps($0) }, "pill \(i) is on a bubble")
+            for (j, other) in boxes.enumerated() where j != i {
+                #expect(!box.overlaps(other), "pills \(i) and \(j) overlap")
+            }
+        }
+        // The nearest turn is beneath the next one, so its pill moves off the top.
+        #expect(boxes[0].y > 500 - 66 - 30)
+    }
+
+    @Test func aBubbleWithoutAPillIsStillAvoided() throws {
+        // A saved place sits right above the turn: the pill goes round it.
+        let discs = [D(x: 200, y: 400, r: 42), D(x: 200, y: 330, r: 17)]
+        let box = try #require(PillPlacement.place(discs: discs, sizes: [pill, nil])[0])
+        #expect(!box.overlaps(discs[1]))
+        #expect(PillPlacement.place(discs: discs, sizes: [pill, nil])[1] == nil)
+    }
+
+    @Test func pillsStayOnScreen() throws {
+        // A bubble at the top edge puts its pill beside or below it.
+        let screen = PillPlacement.Box(x: 201, y: 437, width: 402, height: 874)
+        let box = try #require(PillPlacement.place(discs: [D(x: 200, y: 50, r: 42)], sizes: [pill], bounds: screen)[0])
+        #expect(box.inside(screen))
+    }
+}

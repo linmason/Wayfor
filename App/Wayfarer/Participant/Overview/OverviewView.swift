@@ -21,10 +21,13 @@ struct OverviewView: View {
 
                 // In the map's own coordinates (full screen): area type words (V0.2), bubbles, walker.
                 ZStack {
+                    // Bubbles and their pills are placed first, so area words can step aside for them.
+                    let placed = place(bubbles, screen: CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+                                                                height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom))
                     // Area words stay clear of the top bar and of the attribution along the bottom.
                     let wordBand = (geo.safeAreaInsets.top + 8 + 44 + 16) ... (geo.size.height + geo.safeAreaInsets.top - 30)
                     ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
-                        if let p = projection.point(label.coordinate), wordBand.contains(p.y) {
+                        if let p = projection.point(label.coordinate), wordBand.contains(p.y), clear(p, of: placed) {
                             Text(Words.areaWord(label.kind))
                                 .font(.subheadline.weight(.semibold).italic())
                                 .foregroundStyle(Palette.areaText(label.kind))
@@ -32,12 +35,26 @@ struct OverviewView: View {
                                 .accessibilityLabel("\(Words.areaWord(label.kind)) area")
                         }
                     }
-                    ForEach(bubbles.reversed()) { bubble in
-                        if let p = projection.point(bubble.coordinate) {
-                            BubbleView(bubble: bubble, sha: model.runner.packSHA, local: localView(at: bubble.coordinate, p))
-                                .position(p)
-                                .onTapGesture { open(bubble) }
-                                .onChange(of: projection.version, initial: true) { record(bubble, at: p) }
+                    // Bubbles in layers, so overlapping ones fuse (Mason, 2 Dec): every ring under
+                    // every picture, then the pills, placed outside the fused shapes.
+                    ZStack {
+                        ForEach(placed.reversed()) { item in
+                            BubbleRing(bubble: item.bubble).position(item.point)
+                        }
+                    }
+                    .compositingGroup()
+                    .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    ForEach(placed.reversed()) { item in
+                        BubbleView(bubble: item.bubble, sha: model.runner.packSHA, local: localView(at: item.bubble.coordinate, item.point))
+                            .position(item.point)
+                            .onTapGesture { open(item.bubble) }
+                            .onChange(of: projection.version, initial: true) { record(item.bubble, at: item.point) }
+                    }
+                    ForEach(placed) { item in
+                        if let box = item.pill {
+                            BubblePill(bubble: item.bubble).position(x: box.x, y: box.y)
                         }
                     }
                     if let nav, let walker = nav.lastFix, let p = projection.point(LatLon(lat: walker.lat, lon: walker.lon)) {
@@ -94,6 +111,24 @@ struct OverviewView: View {
         model.begin(to: .nextTurns, via: .tap)
     }
 
+    /// Each bubble's place on screen and its pill's, clear of every bubble (`PillPlacement`).
+    private func place(_ bubbles: [Bubble], screen: CGSize) -> [PlacedBubble] {
+        let onScreen = bubbles.compactMap { b in projection.point(b.coordinate).map { (bubble: b, point: $0) } }
+        let discs = onScreen.map { PillPlacement.Disc(x: $0.point.x, y: $0.point.y, r: $0.bubble.diameter / 2 + BubbleRing.width) }
+        let boxes = PillPlacement.place(discs: discs, sizes: onScreen.map { BubblePill.size(for: $0.bubble) },
+                                        bounds: .init(x: screen.width / 2, y: screen.height / 2, width: screen.width, height: screen.height))
+        return zip(onScreen, boxes).map { PlacedBubble(bubble: $0.bubble, point: $0.point, pill: $1) }
+    }
+
+    /// Whether an area word at `p` is clear of every bubble and pill (a word is about 70 × 20 pt).
+    private func clear(_ p: CGPoint, of placed: [PlacedBubble]) -> Bool {
+        let word = PillPlacement.Box(x: p.x, y: p.y, width: 70, height: 20)
+        return placed.allSatisfy { item in
+            hypot(item.point.x - p.x, item.point.y - p.y) > item.bubble.diameter / 2 + BubbleRing.width + 10
+                && !(item.pill.map { abs($0.x - word.x) < ($0.width + word.width) / 2 && abs($0.y - word.y) < ($0.height + word.height) / 2 } ?? false)
+        }
+    }
+
     /// The bubble's circle on screen and its picture, for the bubble-to-strip morph (T2).
     private func record(_ bubble: Bubble, at p: CGPoint) {
         let d = bubble.diameter
@@ -109,19 +144,86 @@ struct OverviewView: View {
     }
 }
 
-/// One overview bubble (V1.3).
+struct PlacedBubble: Identifiable {
+    var bubble: Bubble
+    var point: CGPoint
+    var pill: PillPlacement.Box?
+    var id: String { bubble.id }
+}
+
+/// A bubble's white and blue (or dashed) ring, drawn under every bubble's picture: where bubbles
+/// overlap, the pictures cover the rings between them and the group reads as one fused shape.
+struct BubbleRing: View {
+    let bubble: Bubble
+    /// How far the widest ring reaches beyond the circle.
+    static let width: Double = 4.5
+
+    var body: some View {
+        let d = bubble.diameter
+        switch bubble.kind {
+        case .decision where bubble.image == nil:
+            Circle().fill(.white).frame(width: d + 4, height: d + 4)
+        case .decision:
+            // White next to the picture, then the route's blue; the next turn's is wider.
+            let blue: CGFloat = d >= 132 ? 4 : 2
+            ZStack {
+                Circle().fill(Palette.route).frame(width: d + 4 + blue, height: d + 4 + blue)
+                Circle().fill(.white).frame(width: d + 3, height: d + 3)
+            }
+        case .alternative:
+            // Dashed as well as light blue (V0.2).
+            ZStack {
+                Circle().fill(.white).frame(width: d + 3, height: d + 3)
+                Circle().stroke(Palette.alternative, style: StrokeStyle(lineWidth: 3, dash: [6, 4])).frame(width: d + 6, height: d + 6)
+            }
+        case .destination:
+            Circle().fill(.white).frame(width: d + 3, height: d + 3)
+        case .place:
+            EmptyView()
+        }
+    }
+}
+
+/// A bubble's turn arrow and minutes, placed outside the bubbles by `PillPlacement`.
+struct BubblePill: View {
+    let bubble: Bubble
+
+    var body: some View {
+        switch bubble.kind {
+        case .decision(let turn):
+            // Every turn shows its direction: in the pill, or inside a solid bubble.
+            MinutesPill(minutes: bubble.minutes, turn: bubble.image == nil ? nil : turn).fixedSize()
+        case .alternative(_, let extra):
+            MinutesPill(minutes: nil, extra: extra).fixedSize()
+        case .destination:
+            MinutesPill(minutes: bubble.minutes, destination: true).fixedSize()
+        case .place:
+            EmptyView()
+        }
+    }
+
+    /// The pill's size, from its font, for placing it before it is drawn; nil without a pill.
+    static func size(for bubble: Bubble) -> (width: Double, height: Double)? {
+        switch bubble.kind {
+        case .decision: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: bubble.image != nil)
+        case .alternative(_, let extra): MinutesPill.size(text: "+\(extra) min", icon: false)
+        case .destination: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: true)
+        case .place: nil
+        }
+    }
+}
+
+/// One overview bubble's face (V1.3): its picture, solid circle or flag. Its ring and pill are
+/// drawn in their own layers (`BubbleRing`, `BubblePill`).
 struct BubbleView: View {
     let bubble: Bubble
     let sha: String
     /// The map's view at the bubble, which its picture is bent to.
     var local: LocalView?
 
-    /// The circle is centred on the junction; the pill hangs above it.
+    /// The circle is centred on the junction.
     var body: some View {
         face
-            .overlay(alignment: .top) {
-                pill.fixedSize().offset(y: -26).allowsHitTesting(false)
-            }
             .contentShape(Circle())
             .accessibilityElement(children: .ignore)
         .accessibilityLabel(bubble.accessibilityLabel)
@@ -138,20 +240,6 @@ struct BubbleView: View {
         }
     }
 
-    @ViewBuilder private var pill: some View {
-        switch bubble.kind {
-        case .decision(let turn):
-            // Every turn shows its direction: in the pill, or inside a solid bubble.
-            MinutesPill(minutes: bubble.minutes, turn: bubble.imageKey == nil ? nil : turn)
-        case .alternative(_, let extra):
-            MinutesPill(minutes: nil, extra: extra)
-        case .destination:
-            MinutesPill(minutes: bubble.minutes, destination: true)
-        case .place:
-            EmptyView()
-        }
-    }
-
     @ViewBuilder private var face: some View {
         let d = bubble.diameter
         switch bubble.kind {
@@ -163,22 +251,10 @@ struct BubbleView: View {
                 .foregroundStyle(.white)
                 .frame(width: d, height: d)
                 .background(Circle().fill(Palette.route))
-                .overlay(Circle().stroke(.white, lineWidth: 2))
-                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
-        case .decision:
+        case .decision, .alternative:
             picture
                 .frame(width: d, height: d)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(.white, lineWidth: 3))
-                .overlay(Circle().stroke(Palette.route, lineWidth: d >= 132 ? 4 : 2).padding(-2))
-                .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
-        case .alternative:
-            picture
-                .frame(width: d, height: d)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(.white, lineWidth: 3))
-                .overlay(Circle().stroke(Palette.alternative, style: StrokeStyle(lineWidth: 3, dash: [6, 4])).padding(-3))
-                .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
         case .destination:
             // A flag shape as well as red (V0.2).
             Image(systemName: "flag.checkered")
@@ -186,8 +262,6 @@ struct BubbleView: View {
                 .foregroundStyle(.white)
                 .frame(width: d, height: d)
                 .background(Circle().fill(Palette.destination))
-                .overlay(Circle().stroke(.white, lineWidth: 3))
-                .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
         case .place(let symbol):
             Image(systemName: symbol == "cafe" ? "cup.and.saucer.fill" : "star.fill")
                 .font(.system(size: d * 0.45, weight: .semibold))

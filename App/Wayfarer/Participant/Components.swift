@@ -40,6 +40,16 @@ func turnSymbol(_ turn: Turn) -> String {
 
 /// The white pill with minutes, as on every bubble and strip (V1.3, V2.2).
 struct MinutesPill: View {
+    /// The pill's size for a text, with or without its leading symbol: the same font and padding
+    /// as `body`, measured before it is drawn so it can be placed (`PillPlacement`).
+    static func size(text: String, icon: Bool) -> (width: Double, height: Double) {
+        let base = UIFont.preferredFont(forTextStyle: .subheadline)
+        let font = UIFont.monospacedDigitSystemFont(ofSize: base.pointSize, weight: .semibold)
+        let textWidth = (text as NSString).size(withAttributes: [.font: font]).width
+        let iconWidth = icon ? font.pointSize * 1.25 + 6 : 0
+        return (Double(ceil(textWidth + iconWidth + 24 + 2)), Double(ceil(font.lineHeight + 10)))
+    }
+
     var minutes: Int?
     var extra: Int? = nil
     var turn: Turn? = nil
