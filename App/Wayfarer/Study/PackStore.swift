@@ -26,6 +26,8 @@ final class PackStore {
         var isUsable: Bool { pack != nil }
         var packURL: URL { folder.appending(path: "pack") }
         var imageSpecs: [JunctionImageSpec] { pack.map(JunctionImagePlan.specs(for:)) ?? [] }
+        /// The overview's bubbles, one per stage of the walk they appear in.
+        var stageBubbleSpecs: [JunctionImageSpec] { pack.map(JunctionImagePlan.stageBubbles(for:)) ?? [] }
     }
 
     struct ImportError: LocalizedError {

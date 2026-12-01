@@ -45,10 +45,15 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     public var altExtraMinutesMax: Double
     /// Validation target for how much routes A and B may differ in length, in percent.
     public var abLengthTolerance_pct: Double
-    /// How much of the approach, the exit and each alternative arm a junction image draws (Phase 3).
+    /// How far along the route a junction image's lines may run, before and after the point and
+    /// along each alternative arm. The painter cuts them where they leave the picture, so they run
+    /// to its edge; this only needs to reach past it (Phase 3, raised in Phase 4).
     public var overlayArm_m: Double
     /// Base-map areas within this distance of an alternative are listed in the validation report (Phase 3).
     public var areaNear_m: Double
+    /// The overview camera's tilt (V1.1). Overview bubbles are rendered at it too, so they look at
+    /// their junction from the same angle as the map around them (Phase 4).
+    public var overviewPitch_deg: Double
 
     /// One vibration before a turning decision point: fires once, when time to the point is ≤ `s` or distance is ≤ `m`.
     public struct CueTrigger: Codable, Equatable, Sendable {
@@ -61,13 +66,14 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         }
     }
 
-    /// The MapKit camera for junction images (spec §6.3).
+    /// The camera for junction images (spec §6.3), shared by the Flyover snapshot and the base-map
+    /// and plain stand-ins. 100 m shows the junction and its street edges, about 70 m across.
     public struct Snapshot: Codable, Equatable, Sendable {
         public var distance_m: Double
         public var pitch_deg: Double
         public var size_px: Int
 
-        public static let defaults = Snapshot(distance_m: 180, pitch_deg: 55, size_px: 600)
+        public static let defaults = Snapshot(distance_m: 100, pitch_deg: 55, size_px: 600)
 
         public init(distance_m: Double, pitch_deg: Double, size_px: Int) {
             self.distance_m = distance_m
@@ -96,7 +102,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         snapshot: .defaults, faintStreets: true, busyIncludesRoads: false,
         snapAhead_m: 50, speedSmoothing_s: 3, standingSpeed_mps: 0.3,
         altExtraMinutesMin: 2, altExtraMinutesMax: 4, abLengthTolerance_pct: 10,
-        overlayArm_m: 60, areaNear_m: 30
+        overlayArm_m: 250, areaNear_m: 30, overviewPitch_deg: 50
     )
 
     public init(
@@ -110,7 +116,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         snapshot: Snapshot, faintStreets: Bool, busyIncludesRoads: Bool,
         snapAhead_m: Double, speedSmoothing_s: Double, standingSpeed_mps: Double,
         altExtraMinutesMin: Double, altExtraMinutesMax: Double, abLengthTolerance_pct: Double,
-        overlayArm_m: Double, areaNear_m: Double
+        overlayArm_m: Double, areaNear_m: Double, overviewPitch_deg: Double
     ) {
         self.snap_m = snap_m
         self.turn_m = turn_m
@@ -146,6 +152,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         self.abLengthTolerance_pct = abLengthTolerance_pct
         self.overlayArm_m = overlayArm_m
         self.areaNear_m = areaNear_m
+        self.overviewPitch_deg = overviewPitch_deg
     }
 
     public init(from decoder: any Decoder) throws {
@@ -188,5 +195,6 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         abLengthTolerance_pct = try value(.abLengthTolerance_pct, d.abLengthTolerance_pct)
         overlayArm_m = try value(.overlayArm_m, d.overlayArm_m)
         areaNear_m = try value(.areaNear_m, d.areaNear_m)
+        overviewPitch_deg = try value(.overviewPitch_deg, d.overviewPitch_deg)
     }
 }

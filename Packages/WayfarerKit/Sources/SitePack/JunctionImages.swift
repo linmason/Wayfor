@@ -17,17 +17,22 @@ public struct JunctionImageSpec: Sendable, Equatable {
     /// The route leg: `practice`, `A-out`, …
     public var routeLeg: String
     public var decisionPoint: DecisionPoint
-    /// `A-out-DP3`: the cache and override key.
+    /// `A-out-DP3`: the cache key. An overview-stage bubble adds its stage: `A-out-DP3@DP1`.
     public var key: String
+    /// `A-out-DP3`: the junction it shows, for the preview's tick and the override.
+    public var junction: String
+    /// Which images this spec is rendered as: all three for a junction, the bubble alone for a stage.
+    public var variants: [ImageVariant]
     public var center: LatLon
     /// The camera looks along the approach.
     public var heading: Double
     public var distance_m: Double
     public var pitch_deg: Double
     public var size_px: Int
-    /// The last `overlayArm_m` of the approach, ending at the decision point.
+    /// The approach, ending at the decision point: `overlayArm_m`, but never back past where the
+    /// camera stands, since points behind it can't be placed on the picture.
     public var approach: [LatLon]
-    /// The first `overlayArm_m` of the way on; the arrowhead goes at its end.
+    /// The first `overlayArm_m` of the way on. Drawn to the picture's edge, with the direction arrow on it.
     public var exit: [LatLon]
     /// Alternatives that leave the route at this decision point.
     public var arms: [Arm]
@@ -39,7 +44,7 @@ public struct JunctionImageSpec: Sendable, Equatable {
     }
 
     /// The hand-made image that replaces this point's snapshot and overlay, if the pack has one.
-    public var overridePath: String { "overrides/\(key).png" }
+    public var overridePath: String { "overrides/\(junction).png" }
 
     public func fileName(_ variant: ImageVariant) -> String { "\(key)-\(variant.rawValue).png" }
 }
@@ -53,30 +58,107 @@ public enum JunctionImagePlan {
 
     public static func specs(for leg: RouteLeg, settings: SiteSettings) -> [JunctionImageSpec] {
         var result: [JunctionImageSpec] = []
-        let arm = settings.overlayArm_m
         for dp in leg.decisionPoints {
-            let arms = leg.alternatives
-                .filter { $0.branchAlong >= dp.along - settings.zone_m && $0.branchAlong <= dp.along + settings.turn_m }
-                .map { JunctionImageSpec.Arm(id: $0.id, points: $0.path.slice(from: $0.branchAlong, to: $0.sectionStart + arm),
-                                            extraMinutes: $0.extraMinutes) }
-            result.append(spec(leg: leg, dp: dp, path: leg.main, along: dp.along, arms: arms, settings: settings))
+            result.append(spec(leg: leg, dp: dp, path: leg.main, along: dp.along, heading: dp.approachBearing,
+                               pitch: settings.snapshot.pitch_deg, arms: arms(at: dp, leg: leg, settings: settings), settings: settings))
         }
         for alt in leg.alternatives {
             for dp in alt.decisionPoints {
-                result.append(spec(leg: leg, dp: dp, path: alt.path, along: alt.sectionStart + dp.along, arms: [], settings: settings))
+                result.append(spec(leg: leg, dp: dp, path: alt.path, along: alt.sectionStart + dp.along, heading: dp.approachBearing,
+                                   pitch: settings.snapshot.pitch_deg, arms: [], settings: settings))
             }
         }
         return result
     }
 
-    static func spec(leg: RouteLeg, dp: DecisionPoint, path: Polyline, along: Double, arms: [JunctionImageSpec.Arm],
-                     settings: SiteSettings) -> JunctionImageSpec {
-        JunctionImageSpec(
-            routeLeg: leg.key, decisionPoint: dp, key: "\(leg.key)-\(dp.name)", center: dp.coordinate,
-            heading: dp.approachBearing, distance_m: settings.snapshot.distance_m, pitch_deg: settings.snapshot.pitch_deg,
-            size_px: settings.snapshot.size_px,
-            approach: path.slice(from: along - settings.overlayArm_m, to: along),
-            exit: path.slice(from: along, to: along + settings.overlayArm_m), arms: arms)
+    /// Overview bubbles show the next four turns' images (V1.3).
+    public static let bubbleImageCount = 4
+
+    /// Every overview bubble image: each turn in every stage of the walk where it is one of the
+    /// next four, looking the overview camera's way (`OverviewStage`) at its tilt, so the bubble
+    /// lines up with the map around it; and each alternative's first junction in the stages
+    /// before the walker passes its branch. Stages are counted on every path, main and
+    /// alternatives; a junction seen the same way in two of them gets one image.
+    public static func stageBubbles(for pack: SitePack) -> [JunctionImageSpec] {
+        SitePack.legKeys.compactMap { pack.legs[$0] }.flatMap { stageBubbles(for: $0, settings: pack.settings) }
+    }
+
+    public static func stageBubbles(for leg: RouteLeg, settings: SiteSettings) -> [JunctionImageSpec] {
+        var result: [JunctionImageSpec] = []
+        var keys = Set<String>()
+        func add(_ spec: JunctionImageSpec) {
+            if keys.insert(spec.key).inserted { result.append(spec) }
+        }
+        for id in leg.pathIDs {
+            guard let path = leg.path(id) else { continue }
+            let points = leg.decisionPoints(onPath: id)
+            for passed in 0 ..< points.count {
+                let stage = leg.overviewStage(onPath: id, passed: passed)
+                // One more than the four: between reaching a point and passing it (leaving its
+                // zone), the overview still shows this stage while the point after the four moves up.
+                for (dp, along) in points[passed ..< min(passed + bubbleImageCount + 1, points.count)] {
+                    add(spec(leg: leg, dp: dp, path: path, along: along, heading: stage.bearing, pitch: settings.overviewPitch_deg,
+                             arms: id == "main" ? arms(at: dp, leg: leg, settings: settings) : [], settings: settings, stage: stage.anchorName))
+                }
+                guard id == "main" else { continue }
+                let anchorAlong = passed == 0 ? 0 : points[passed - 1].along
+                for alt in leg.alternatives where anchorAlong < alt.branchAlong {
+                    guard let first = alt.decisionPoints.first else { continue }
+                    add(spec(leg: leg, dp: first, path: alt.path, along: alt.sectionStart + first.along, heading: stage.bearing,
+                             pitch: settings.overviewPitch_deg, arms: [], settings: settings, stage: stage.anchorName))
+                }
+            }
+        }
+        return result
+    }
+
+    /// The key of a junction's bubble as the overview shows it in a stage.
+    public static func stageKey(leg: RouteLeg, decisionPoint name: String, stage: OverviewStage) -> String {
+        "\(leg.key)-\(name)@\(stage.anchorName)"
+    }
+
+    /// Alternatives that leave the route at this decision point, as dashed arms.
+    static func arms(at dp: DecisionPoint, leg: RouteLeg, settings: SiteSettings) -> [JunctionImageSpec.Arm] {
+        leg.alternatives
+            .filter { $0.branchAlong >= dp.along - settings.zone_m && $0.branchAlong <= dp.along + settings.turn_m }
+            .map { JunctionImageSpec.Arm(id: $0.id, points: $0.path.slice(from: $0.branchAlong, to: $0.sectionStart + settings.overlayArm_m),
+                                        extraMinutes: $0.extraMinutes) }
+    }
+
+    static func spec(leg: RouteLeg, dp: DecisionPoint, path: Polyline, along: Double, heading: Double, pitch: Double,
+                     arms: [JunctionImageSpec.Arm], settings: SiteSettings, stage: String? = nil) -> JunctionImageSpec {
+        // The tilted camera stands this far back from the junction, on the ground: lines are cut
+        // before they pass behind it, since points there can't be placed on the picture.
+        let limit = settings.snapshot.distance_m * sin(pitch * .pi / 180) * 0.9
+        func inFront(_ line: [LatLon]) -> [LatLon] { cutBehind(line, center: dp.coordinate, heading: heading, limit: limit) }
+        let junction = "\(leg.key)-\(dp.name)"
+        return JunctionImageSpec(
+            routeLeg: leg.key, decisionPoint: dp, key: stage.map { "\(junction)@\($0)" } ?? junction, junction: junction,
+            variants: stage == nil ? ImageVariant.allCases : [.bubble], center: dp.coordinate,
+            heading: heading, distance_m: settings.snapshot.distance_m, pitch_deg: pitch, size_px: settings.snapshot.size_px,
+            approach: inFront(path.slice(from: along - settings.overlayArm_m, to: along).reversed()).reversed(),
+            exit: inFront(path.slice(from: along, to: along + settings.overlayArm_m)),
+            arms: arms.map { JunctionImageSpec.Arm(id: $0.id, points: inFront($0.points), extraMinutes: $0.extraMinutes) })
+    }
+
+    /// The line from its first point until it first passes `limit` metres behind `center`, seen
+    /// along `heading`, ending on that limit.
+    static func cutBehind(_ line: [LatLon], center: LatLon, heading: Double, limit: Double) -> [LatLon] {
+        func depth(_ p: LatLon) -> Double {
+            Geo.distance(center, p) * cos((Geo.bearing(from: center, to: p) - heading) * .pi / 180)
+        }
+        guard let first = line.first else { return [] }
+        var kept = [first]
+        for (a, b) in zip(line, line.dropFirst()) {
+            let da = depth(a), db = depth(b)
+            if db < -limit {
+                let f = da == db ? 0 : (da + limit) / (da - db)
+                kept.append(LatLon(lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f))
+                break
+            }
+            kept.append(b)
+        }
+        return kept
     }
 }
 

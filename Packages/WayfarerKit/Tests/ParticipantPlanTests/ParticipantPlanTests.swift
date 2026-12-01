@@ -27,12 +27,13 @@ struct OverviewPlanTests {
         let bubbles = OverviewPlan.bubbles(leg: leg, state: s, settings: pack.settings)
         #expect(bubbles.map(\.id) == ["DP1", "DP2", "DP3", "alt-park", "place-Cafe", "destination"])
         #expect(bubbles.prefix(3).map(\.diameter) == [132, 84, 84])
-        #expect(bubbles[0].imageKey == "A-out-DP1")
+        #expect(bubbles[0].imageKey == "A-out-DP1@start")
+        #expect(bubbles[0].image?.fallback.key == "A-out-DP1")
         #expect(bubbles[0].kind == .decision(.right))
         // DP1 is 90 m on at 1.35 m/s: 2 minutes, rounded up.
         #expect(bubbles[0].minutes == 2)
         #expect(bubbles[3].kind == .alternative(type: "park", extraMinutes: 2))
-        #expect(bubbles[3].imageKey == "A-out-alt-park-DP1")
+        #expect(bubbles[3].imageKey == "A-out-alt-park-DP1@start")
         #expect(bubbles[5].minutes == s.minutes)
         // No metres, street or place names in what VoiceOver reads (V0.1).
         #expect(bubbles.map(\.accessibilityLabel) == ["Turn right in 2 minutes", "Turn left in 3 minutes", "Straight on in 4 minutes",
@@ -59,8 +60,11 @@ struct OverviewPlanTests {
     @Test func framingFacesTheDestination() {
         let s = state(on: leg, settings: pack.settings, upTo: 10)
         let framing = OverviewPlan.framing(leg: leg, state: s)
-        let walker = LatLon(lat: s.lastFix!.lat, lon: s.lastFix!.lon)
-        #expect(abs(Geo.signedAngle(from: Geo.bearing(from: walker, to: leg.destination), to: framing.bearing)) < 0.01)
+        // From the start until the first pass, then from each passed point: known in advance.
+        #expect(abs(Geo.signedAngle(from: Geo.bearing(from: leg.main.start!, to: leg.destination), to: framing.bearing)) < 0.01)
+        let later = state(on: leg, settings: pack.settings, upTo: leg.decisionPoints[1].along + 20)
+        let dp2 = leg.decisionPoints[1].coordinate
+        #expect(abs(Geo.signedAngle(from: Geo.bearing(from: dp2, to: leg.destination), to: OverviewPlan.framing(leg: leg, state: later).bearing)) < 0.01)
         #expect(framing.coordinates.contains(leg.destination))
         #expect(framing.coordinates.contains { Geo.distance($0, Fixtures.p(-80, 175)) < 1 }, "the alternative is framed too")
     }
@@ -162,5 +166,45 @@ struct DragRuleTests {
         var gate = HeadingLogGate()
         let allowed = stride(from: Int64(0), to: 3000, by: 100).filter { gate.allows(at: $0) }
         #expect(allowed == [0, 500, 1000, 1500, 2000, 2500])
+    }
+}
+
+
+/// Overview bubbles are rendered at import for each stage of the walk; whatever the overview shows
+/// must have been rendered.
+struct StageBubbleTests {
+    @Test(arguments: ["practice", "A-out", "A-back", "B-out", "B-back"])
+    func everyBubbleShownOnAWalkWasRendered(legKey: String) throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let leg = try #require(oslo.legs[legKey])
+        let planned = Dictionary(uniqueKeysWithValues: JunctionImagePlan.stageBubbles(for: leg, settings: oslo.settings).map { ($0.key, $0) })
+        for line in leg.pathIDs {
+            var engine = NavEngine(leg: leg, settings: oslo.settings)
+            let path = try #require(leg.path(line))
+            for step in Replay.run(ReplayScript(path: path, speed_mps: oslo.settings.walkingSpeed_mps, noiseSD_m: 3, seed: 2)) {
+                guard let fix = step.fix else { continue }
+                _ = engine.handle(fix)
+                let stage = OverviewPlan.stage(leg: leg, state: engine.state)
+                #expect(abs(Geo.signedAngle(from: stage.bearing, to: OverviewPlan.framing(leg: leg, state: engine.state).bearing)) < 0.01)
+                for bubble in OverviewPlan.bubbles(leg: leg, state: engine.state, settings: oslo.settings) {
+                    guard let image = bubble.image else { continue }
+                    let spec = planned[image.stage.key]
+                    #expect(spec != nil, "\(legKey) on \(line): \(image.stage.key) shown at \(step.ms) ms but not rendered")
+                    // Rendered with the camera the bubble says, which is the overview's.
+                    #expect(spec.map { abs(Geo.signedAngle(from: $0.heading, to: stage.bearing)) < 0.01 } ?? true)
+                    #expect(spec?.pitch_deg == oslo.settings.overviewPitch_deg)
+                    #expect(spec?.variants == [.bubble])
+                }
+            }
+        }
+    }
+
+    @Test func stageBubblesAreFewerThanEveryCombination() throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let specs = JunctionImagePlan.stageBubbles(for: oslo)
+        #expect(Set(specs.map(\.key)).count == specs.count, "one image per key")
+        // A junction appears in at most five stages per path it is on.
+        let perJunction = Dictionary(grouping: specs, by: \.junction).mapValues(\.count)
+        #expect(perJunction.values.allSatisfy { $0 <= 10 })
     }
 }

@@ -18,7 +18,7 @@ struct SiteSettingsTests {
         #expect(d.walkingSpeed_mps == 1.35)
         #expect(d.headingSmoothing_s == 0.3)
         #expect(d.cueSchedule == [SiteSettings.CueTrigger(s: 5, m: 8)])
-        #expect(d.snapshot == SiteSettings.Snapshot(distance_m: 180, pitch_deg: 55, size_px: 600))
+        #expect(d.snapshot == SiteSettings.Snapshot(distance_m: 100, pitch_deg: 55, size_px: 600))
     }
 
     @Test func listedKeysOverrideOnlyThemselves() throws {
@@ -27,7 +27,7 @@ struct SiteSettingsTests {
         #expect(s.turn_m == 10)
         #expect(s.snap_m == 20)
         #expect(s.snapshot.pitch_deg == 60)
-        #expect(s.snapshot.distance_m == 180)
+        #expect(s.snapshot.distance_m == 100)
         #expect(s.cueSchedule == [SiteSettings.CueTrigger(s: 6), SiteSettings.CueTrigger(m: 3)])
     }
 

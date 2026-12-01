@@ -45,10 +45,9 @@ struct PlainBackdropRenderer: JunctionRenderer {
     var reason: String
 
     func base(for spec: JunctionImageSpec, size: CGSize) async throws -> RenderedBase {
-        // Show the overlay arms with some margin: 1.6 arms across the shorter side.
-        let metresAcross = 3.2 * max(Polyline(spec.approach).length, 40)
-        let k = min(size.width, size.height) / metresAcross
-        let centre = CGPoint(x: size.width / 2, y: size.height * 0.6)
+        // The scale the tilted cameras have at the junction, at the spec's distance.
+        let k = 1.5 * size.height / spec.distance_m
+        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
         let project: (LatLon) -> CGPoint = { p in
             let d = Geo.distance(spec.center, p), b = Geo.bearing(from: spec.center, to: p) - spec.heading
             let r = b * .pi / 180
@@ -72,9 +71,9 @@ struct PlainBackdropRenderer: JunctionRenderer {
     }
 }
 
-/// Draws the route onto a base picture (spec §6.3 step 3): approach and exit in blue with an
-/// arrowhead on the exit, alternative arms dashed light blue — or navy with their extra minutes
-/// on the lock-screen variant.
+/// Draws the route onto a base picture (spec §6.3 step 3): approach and exit in blue, running to
+/// the picture's edge, with a white direction arrow on the exit, alternative arms dashed light
+/// blue — or navy with their extra minutes on the lock-screen variant.
 enum OverlayPainter {
     static let blue = UIColor(red: 0.17, green: 0.44, blue: 0.90, alpha: 1)
     static let lightBlue = UIColor(red: 0.56, green: 0.77, blue: 1.0, alpha: 1)
@@ -95,17 +94,27 @@ enum OverlayPainter {
             cg.setLineCap(.round)
             cg.setLineJoin(.round)
 
+            // Each line runs from the junction until it leaves the picture, so it meets the edge
+            // (and, on a bubble, the round crop) instead of stopping short.
+            let frame = CGRect(origin: .zero, size: size).insetBy(dx: -unit, dy: -unit)
+            @MainActor func onPicture(_ line: [LatLon], fromJunctionAtEnd: Bool = false) -> [CGPoint] {
+                let dense = densify(line)
+                let points = (fromJunctionAtEnd ? dense.reversed() : dense).map(point)
+                let kept = clip(points, to: frame)
+                return fromJunctionAtEnd ? kept.reversed() : kept
+            }
             for arm in spec.arms {
                 let color = variant == .lock ? navy : lightBlue
-                stroke(cg, arm.points.map(point), color: color, width: unit * 2.2, dash: [unit * 3, unit * 2.5])
-                if variant == .lock, let end = arm.points.last {
-                    label("+\(arm.extraMinutes) min", at: point(end), unit: unit, color: navy)
+                let line = onPicture(arm.points)
+                stroke(cg, line, color: color, width: unit * 2.2, dash: [unit * 3, unit * 2.5])
+                if variant == .lock, let at = along(line, fraction: 0.6) {
+                    label("+\(arm.extraMinutes) min", at: at.point, unit: unit, color: navy, within: CGRect(origin: .zero, size: size))
                 }
             }
-            stroke(cg, spec.approach.map(point), color: blue, width: unit * 2.6, dash: nil)
-            let exit = spec.exit.map(point)
-            stroke(cg, exit, color: blue, width: unit * 2.6, dash: nil)
-            if exit.count >= 2 { arrowhead(cg, from: exit[exit.count - 2], to: exit[exit.count - 1], color: blue, unit: unit) }
+            stroke(cg, onPicture(spec.approach, fromJunctionAtEnd: true), color: blue, width: unit * 3.4, dash: nil)
+            let exit = onPicture(spec.exit)
+            stroke(cg, exit, color: blue, width: unit * 3.4, dash: nil)
+            if let at = along(exit, fraction: 0.5) { chevron(cg, at: at.point, angle: at.angle, unit: unit) }
         }
     }
 
@@ -125,24 +134,75 @@ enum OverlayPainter {
         cg.setLineDash(phase: 0, lengths: [])
     }
 
-    private static func arrowhead(_ cg: CGContext, from a: CGPoint, to b: CGPoint, color: UIColor, unit: CGFloat) {
-        let angle = atan2(b.y - a.y, b.x - a.x), length = unit * 7, spread = CGFloat.pi / 7
-        let left = CGPoint(x: b.x - length * cos(angle - spread), y: b.y - length * sin(angle - spread))
-        let right = CGPoint(x: b.x - length * cos(angle + spread), y: b.y - length * sin(angle + spread))
-        cg.setFillColor(color.cgColor)
-        cg.setStrokeColor(UIColor.white.cgColor)
-        cg.setLineWidth(unit * 0.8)
-        cg.move(to: b)
-        cg.addLine(to: left)
-        cg.addLine(to: right)
-        cg.closePath()
-        cg.drawPath(using: .fillStroke)
+    /// The line's points every few metres, so cutting it at the picture's edge lands on the edge
+    /// even where perspective bends a long straight segment.
+    private static func densify(_ line: [LatLon], step: Double = 3) -> [LatLon] {
+        let polyline = Polyline(line)
+        guard line.count >= 2, polyline.length > step else { return line }
+        return stride(from: 0, to: polyline.length, by: step).map { polyline.point(at: $0) } + [line[line.count - 1]]
     }
 
-    private static func label(_ text: String, at p: CGPoint, unit: CGFloat, color: UIColor) {
+    /// The line from its first point until it first leaves `rect`, ending exactly on the edge.
+    private static func clip(_ points: [CGPoint], to rect: CGRect) -> [CGPoint] {
+        func inside(_ p: CGPoint) -> Bool { p.x.isFinite && p.y.isFinite && rect.contains(p) }
+        guard let first = points.first, inside(first) else { return [] }
+        var kept = [first]
+        for p in points.dropFirst() {
+            guard inside(p) else {
+                let a = kept[kept.count - 1]
+                guard p.x.isFinite && p.y.isFinite else { break }
+                // How far along a→p the segment reaches the nearest side it crosses.
+                var t: CGFloat = 1
+                if p.x < rect.minX { t = min(t, (rect.minX - a.x) / (p.x - a.x)) }
+                if p.x > rect.maxX { t = min(t, (rect.maxX - a.x) / (p.x - a.x)) }
+                if p.y < rect.minY { t = min(t, (rect.minY - a.y) / (p.y - a.y)) }
+                if p.y > rect.maxY { t = min(t, (rect.maxY - a.y) / (p.y - a.y)) }
+                kept.append(CGPoint(x: a.x + (p.x - a.x) * t, y: a.y + (p.y - a.y) * t))
+                break
+            }
+            kept.append(p)
+        }
+        return kept
+    }
+
+    /// The point a share of the way along a drawn line, and the line's direction there.
+    private static func along(_ points: [CGPoint], fraction: CGFloat) -> (point: CGPoint, angle: CGFloat)? {
+        guard points.count >= 2 else { return nil }
+        let pairs = zip(points, points.dropFirst()).map { ($0, $1, hypot($1.x - $0.x, $1.y - $0.y)) }
+        var remaining = pairs.reduce(0) { $0 + $1.2 } * fraction
+        for (a, b, length) in pairs where length > 0 {
+            if remaining <= length {
+                let f = remaining / length
+                return (CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f), atan2(b.y - a.y, b.x - a.x))
+            }
+            remaining -= length
+        }
+        let (a, b, _) = pairs[pairs.count - 1]
+        return (b, atan2(b.y - a.y, b.x - a.x))
+    }
+
+    /// A white chevron on the route line pointing the way on, as on canvas screen 1.
+    private static func chevron(_ cg: CGContext, at p: CGPoint, angle: CGFloat, unit: CGFloat) {
+        // About as wide as the route line, so it stays readable in the smallest bubble.
+        let size = unit * 2.1, spread = CGFloat.pi / 4
+        let tip = CGPoint(x: p.x + size * 0.5 * cos(angle), y: p.y + size * 0.5 * sin(angle))
+        cg.setStrokeColor(UIColor.white.cgColor)
+        cg.setLineWidth(unit * 1.0)
+        cg.setLineCap(.round)
+        cg.setLineJoin(.round)
+        cg.move(to: CGPoint(x: tip.x - size * cos(angle - spread), y: tip.y - size * sin(angle - spread)))
+        cg.addLine(to: tip)
+        cg.addLine(to: CGPoint(x: tip.x - size * cos(angle + spread), y: tip.y - size * sin(angle + spread)))
+        cg.strokePath()
+    }
+
+    private static func label(_ text: String, at p: CGPoint, unit: CGFloat, color: UIColor, within bounds: CGRect) {
         let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: unit * 6, weight: .bold), .foregroundColor: color]
         let size = (text as NSString).size(withAttributes: attributes)
-        let rect = CGRect(x: p.x - size.width / 2 - unit * 2, y: p.y - size.height - unit * 3, width: size.width + unit * 4, height: size.height + unit * 2)
+        var rect = CGRect(x: p.x - size.width / 2 - unit * 2, y: p.y - size.height - unit * 3, width: size.width + unit * 4, height: size.height + unit * 2)
+        // Kept inside the picture now that arms run to its edge.
+        rect.origin.x = min(max(rect.minX, bounds.minX + unit), bounds.maxX - unit - rect.width)
+        rect.origin.y = min(max(rect.minY, bounds.minY + unit), bounds.maxY - unit - rect.height)
         UIColor.white.withAlphaComponent(0.92).setFill()
         UIBezierPath(roundedRect: rect, cornerRadius: unit * 2).fill()
         (text as NSString).draw(at: CGPoint(x: rect.minX + unit * 2, y: rect.minY + unit), withAttributes: attributes)

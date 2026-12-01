@@ -140,6 +140,17 @@ struct RenderPreviewView: View {
                             JunctionImage(sha: item.sha256, spec: spec, variant: .lock).frame(width: 110, height: 110)
                         }
                         JunctionImage(sha: item.sha256, spec: spec, variant: .strip).frame(maxWidth: .infinity)
+                        let stages = item.stageBubbleSpecs.filter { $0.junction == spec.junction }
+                        if !stages.isEmpty {
+                            Text("On the overview, in each stage it shows").font(.subheadline).foregroundStyle(.secondary)
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 8) {
+                                    ForEach(stages, id: \.key) { stage in
+                                        JunctionImage(sha: item.sha256, spec: stage, variant: .bubble).frame(width: 84, height: 84)
+                                    }
+                                }
+                            }
+                        }
                         PlainLegMap(leg: pack.legs[spec.routeLeg], highlight: spec.key, routeLeg: spec.routeLeg)
                             .frame(height: 260)
                             .clipShape(RoundedRectangle(cornerRadius: 10))

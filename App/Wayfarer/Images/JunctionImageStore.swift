@@ -66,25 +66,32 @@ final class JunctionImageStore {
         (try? JSONDecoder().decode([String: Entry].self, from: Data(contentsOf: folder(for: sha).appending(path: "manifest.json")))) ?? [:]
     }
 
+    /// Junctions with every image: their three variants and their overview bubble in every stage.
     func renderedCount(for item: PackStore.Installed) -> Int {
-        item.imageSpecs.filter { spec in ImageVariant.allCases.allSatisfy { FileManager.default.fileExists(atPath: url(for: spec, variant: $0, sha: item.sha256).path) } }.count
+        let stages = Dictionary(grouping: item.stageBubbleSpecs, by: \.junction)
+        func exists(_ spec: JunctionImageSpec) -> Bool {
+            spec.variants.allSatisfy { FileManager.default.fileExists(atPath: url(for: spec, variant: $0, sha: item.sha256).path) }
+        }
+        return item.imageSpecs.filter { exists($0) && (stages[$0.junction] ?? []).allSatisfy(exists) }.count
     }
 
     func status(for item: PackStore.Installed) -> String {
         if progress != nil, current?.hasPrefix(item.sha256) == true { return "Rendering…" }
         let total = item.imageSpecs.count, done = renderedCount(for: item)
         guard done > 0 else { return "Not rendered" }
-        let plain = manifest(sha: item.sha256).values.filter { !$0.imagery }.count
+        // Junctions with any image short of imagery.
+        let plain = Set(manifest(sha: item.sha256).filter { !$0.value.imagery }.keys.map { $0.split(separator: "@")[0] }).count
         return plain > 0 ? "\(done) of \(total), \(plain) without imagery" : "\(done) of \(total)"
     }
 
     var isRendering: Bool { progress != nil }
 
     /// Renders every junction of a pack. Each one is a square snapshot (bubble and lock) and a
-    /// wide one (strip), unless the pack overrides it.
+    /// wide one (strip), unless the pack overrides it; then the overview's bubbles, one square
+    /// snapshot per stage, looking the overview camera's way.
     func render(_ item: PackStore.Installed) async {
         guard let pack = item.pack, !isRendering else { return }
-        let specs = JunctionImagePlan.specs(for: pack)
+        let specs = JunctionImagePlan.specs(for: pack) + JunctionImagePlan.stageBubbles(for: pack)
         let folder = folder(for: item.sha256)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var manifest: [String: Entry] = [:]
@@ -108,7 +115,7 @@ final class JunctionImageStore {
     private func render(_ spec: JunctionImageSpec, item: PackStore.Installed, settings: SiteSettings) async throws -> Entry {
         // A hand-made override replaces snapshot and overlay.
         if let override = UIImage(contentsOfFile: item.packURL.appending(path: spec.overridePath).path) {
-            for variant in ImageVariant.allCases {
+            for variant in spec.variants {
                 var image = OverlayPainter.fill(override, size: Self.size(variant, settings: settings))
                 if variant == .bubble { image = OverlayPainter.circle(image) }
                 try write(image, spec: spec, variant: variant, sha: item.sha256)
@@ -116,6 +123,10 @@ final class JunctionImageStore {
             return Entry(imagery: true, override: true)
         }
         let square = try await base(spec, size: Self.size(.bubble, settings: settings))
+        guard spec.variants.contains(.strip) else {
+            try write(OverlayPainter.circle(OverlayPainter.paint(square, spec: spec, variant: .bubble)), spec: spec, variant: .bubble, sha: item.sha256)
+            return Entry(imagery: square.imagery, override: false, note: square.note)
+        }
         let wide = try await base(spec, size: Self.size(.strip, settings: settings))
         try write(OverlayPainter.circle(OverlayPainter.paint(square, spec: spec, variant: .bubble)), spec: spec, variant: .bubble, sha: item.sha256)
         try write(OverlayPainter.paint(wide, spec: spec, variant: .strip), spec: spec, variant: .strip, sha: item.sha256)

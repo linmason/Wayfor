@@ -103,7 +103,7 @@ All `<trkseg>`s of a track are joined in order.
     "headingSmoothing_s": 0.3,
     "savedPlaceAttach_m": 40,
     "offlineMargin_m": 300,
-    "snapshot": { "distance_m": 180, "pitch_deg": 55, "size_px": 600 },
+    "snapshot": { "distance_m": 100, "pitch_deg": 55, "size_px": 600 },
     "faintStreets": true,
     "busyIncludesRoads": false,
     "snapAhead_m": 50,
@@ -112,8 +112,9 @@ All `<trkseg>`s of a track are joined in order.
     "altExtraMinutesMin": 2,
     "altExtraMinutesMax": 4,
     "abLengthTolerance_pct": 10,
-    "overlayArm_m": 60,
-    "areaNear_m": 30
+    "overlayArm_m": 250,
+    "areaNear_m": 30,
+    "overviewPitch_deg": 50
   }
 }
 ```
@@ -129,8 +130,12 @@ Every setting is optional and falls back to the default shown. Values marked *pr
 
 **Added in Phase 3:**
 
-- `overlayArm_m`: how much of the approach, the exit and each alternative arm a junction image draws.
+- `overlayArm_m`: how far along the route a junction image's lines may run, before and after the point and along each alternative arm. The lines are cut where they leave the picture, so this only needs to reach past its edge; the approach also stops short of where the camera stands.
 - `areaNear_m`: base-map areas within this distance of an alternative are listed in the validation report.
+
+**Added in Phase 4.**
+
+- `overviewPitch_deg`: the overview camera's tilt. Overview bubbles are rendered at it too, so they look at their junction from the same angle as the map around them.
 
 `site.json` may carry other keys, which are ignored. The dev packs add `attribution`.
 

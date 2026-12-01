@@ -109,7 +109,7 @@ struct OverviewMapView: UIViewRepresentable {
                 framed = model.frameToken
                 let framing = OverviewPlan.framing(leg: model.leg, state: nav)
                 if let camera = fit(map, bounds: view.bounds, coordinates: framing.coordinates.map(\.coordinate),
-                                    bearing: framing.bearing, padding: padding) {
+                                    bearing: framing.bearing, pitch: model.settings.overviewPitch_deg, padding: padding) {
                     if force {
                         map.setCamera(to: camera)
                     } else {
@@ -119,20 +119,18 @@ struct OverviewMapView: UIViewRepresentable {
             }
         }
 
-        static let pitch: CGFloat = 50
-
-        /// The camera that fits the points inside the padded view at this bearing and a 50° pitch.
+        /// The camera that fits the points inside the padded view at this bearing and pitch.
         /// Mapbox's own fit leaves a pitched walk about two zoom levels too small, so this one
         /// measures where the points land and corrects zoom and centre a few times. The trial
         /// cameras are all set and undone before the next frame draws.
         private func fit(_ map: MapboxMap, bounds: CGRect, coordinates: [CLLocationCoordinate2D], bearing: Double,
-                         padding: UIEdgeInsets) -> CameraOptions? {
+                         pitch: Double, padding: UIEdgeInsets) -> CameraOptions? {
             let target = bounds.inset(by: padding)
             guard !coordinates.isEmpty, target.width > 0, target.height > 0,
                   var camera = try? map.camera(for: coordinates, camera: CameraOptions(bearing: bearing, pitch: 0),
                                                coordinatesPadding: padding, maxZoom: 18, offset: nil) else { return nil }
             let original = CameraOptions(cameraState: map.cameraState)
-            camera.pitch = Self.pitch
+            camera.pitch = pitch
             // The padded area's centre is the camera's centre, so recentring moves the box onto it.
             camera.padding = padding
             for _ in 0..<6 {

@@ -41,7 +41,7 @@ The MVP builds every characteristic under test as designed and simplifies only p
 | Next turns: up to four 3D strips, opened from the overview or compass mode | Simplified | Strip images rendered at import at each approach bearing, so they face the walker's way but do not turn live (Section 6.3) |
 | Compass mode: your junction in 3D turning with the phone, exit arrow, next-turn preview sheet, places on the ring by bearing | As designed | A live Apple 3D view, heading-up, in the inner ring; ring arcs from the base map; the preview sheet uses the strip images (Sections 4.3, 6.3) |
 | Moving between views: each change one continuous motion, drags that follow the finger | Simplified | Gestures, thresholds and spring-back as designed; each morph slides and grows between the two images with a crossfade, not a live camera ease (Section 4.5) |
-| One wide-angle camera with bubbles as windows onto it; a second camera turning with you | Simplified | A standard pitched camera framed on the route and alternatives; each bubble is its own image at the approach bearing. Of the second camera, only compass mode turns live. Perspective is not tracked (paper 6.2) |
+| One wide-angle camera with bubbles as windows onto it; a second camera turning with you | Partly simplified | A standard pitched camera framed on the route and alternatives. Each bubble is a pre-rendered image looking the overview camera's way at its tilt, bent to the map's view at the bubble's place, so its streets carry on from the map's. Of the second camera, only compass mode turns live |
 | Turn vibration | Simplified | One Google Maps-style vibration per turn, as the study decided; left and right pulse patterns not built |
 | Decision points | Simplified | Must be marked as `decision` waypoints in the GPX; auto-detection from turn angles is cut (5–6 per route, minutes to mark) |
 | Chimes, sound button, wrong-way and back-on-course cues | Out | Audio is off in the study and Google Maps has no matching cue |
@@ -65,7 +65,7 @@ The participant sees only the four views from the canvas (screens 1–4) for the
 
 Opens at leg start and is the default view.
 
-- V1.1 A Mapbox camera pitched at about 50°, facing from the walker towards the destination, framed so the walker, destination and every alternative fit with a 24 pt margin. It reframes when a decision point is passed or the route switches, not continuously, so the picture holds still between glances.
+- V1.1 A Mapbox camera pitched at about 50° (`overviewPitch_deg`), facing from the last decision point passed (or the start) towards the destination, which is where the walker is when it reframes, framed so the walker, destination and every alternative fit with a 24 pt margin. It reframes when a decision point is passed or the route switches, not continuously, so the picture holds still between glances.
 - V1.2 The built-in base map (Section 6.2) shows parks, water and busy areas as tints and the streets as white lines, so the walker can orient by their edges (canvas screen 1), with no labels, POIs or buildings. Above it: the route in blue, alternatives in dashed light blue, bubbles and the walker's dot with a heading cone.
 - V1.3 Bubble sizes by order: next decision point 132 pt, the next two 84 pt, the fourth and the destination 64 pt. Only the next four turns show their junction image; turns beyond them are small solid blue circles (36 pt) with the turn arrow inside, until earlier turns are passed. Each has a minutes pill above it, with the turn arrow on the image bubbles; alternative bubbles show extra minutes ("+3 min").
 - V1.4 Top bar: minutes left and arrival time. Right column: north indicator (tap to reframe) and the compass-mode button below it. The canvas's End route button is hidden in the study build; only the researcher ends a leg (Section 8).
@@ -178,11 +178,12 @@ One Mapbox style, built for glances on the classic Mapbox Streets v8 tileset. Ma
 
 Each decision point on each of the four legs gets its images once, at import:
 
-1. A MapKit snapshot centred on the decision point, the camera heading on the approach bearing, pitched 55° at about 180 m, 600 × 600 px. All three values are settings.
+1. A MapKit snapshot centred on the decision point, the camera heading on the approach bearing, pitched 55° at about 100 m (the junction and its street edges, about 70 m across), 600 × 600 px. All three values are settings.
 2. Imagery: satellite with realistic elevation (Flyover), which shows buildings, trees and crossings and carries no names. If the spike finds snapshots render it flat, the same camera renders from an off-screen MapKit view; hand-made overrides cover any gap in coverage.
-3. Overlay drawn onto the snapshot with its own map projection, since snapshots leave overlays out: approach and exit in blue with an arrowhead on the exit, any alternative arm dashed light blue.
+3. Overlay drawn onto the snapshot with its own map projection, since snapshots leave overlays out: approach and exit in blue, running to the picture's edge, with a white arrow on the exit; any alternative arm dashed light blue, also to the edge.
 4. Three variants: a round bubble for the overview, a full-width strip for the next turns and compass mode's preview sheet, and a smaller square lock-screen image with the alternative in navy and its extra minutes.
 5. An `overrides/<leg>-<DP>.png` replaces the snapshot and overlay for that point.
+6. Overview bubbles get their own images: each turn in every stage of the walk where it is one of the next four (plus one, for the moment between reaching a point and passing it), with the camera facing the overview's way at its tilt, so the bubble lines up with the map around it. The overview then bends each to the map's local view at its place on screen. A stage is the stretch between two passes on one path, so its camera direction is known at import (V1.1).
 
 Images are cached in the App Group under the pack's SHA-256, which `session.json` also records.
 

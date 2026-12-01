@@ -23,15 +23,23 @@ struct JunctionImagePlanTests {
         let spec = try #require(JunctionImagePlan.specs(for: try pack()).first { $0.key == "A-out-DP2" })
         #expect(Geo.distance(spec.center, F.p(100, 100)) < 0.01)
         #expect(abs(Geo.signedAngle(from: 90, to: spec.heading)) < 1, "arriving eastbound")
-        #expect(spec.distance_m == 180 && spec.pitch_deg == 55 && spec.size_px == 600)
+        #expect(spec.distance_m == 100 && spec.pitch_deg == 55 && spec.size_px == 600)
         #expect(spec.fileName(.lock) == "A-out-DP2-lock.png")
         #expect(spec.overridePath == "overrides/A-out-DP2.png")
     }
 
-    @Test func overlayArmsAreOverlayArmLong() throws {
-        let spec = try #require(JunctionImagePlan.specs(for: try pack()).first { $0.key == "A-out-DP2" })
-        #expect(abs(Polyline(spec.approach).length - 60) < 0.5)
-        #expect(abs(Polyline(spec.exit).length - 60) < 0.5)
+    /// Long enough to run off the picture, but the approach stops short of the camera, since
+    /// points behind it can't be placed.
+    @Test func overlayLinesRunPastThePictureButNotBehindTheCamera() throws {
+        let pack = try pack()
+        let spec = try #require(JunctionImagePlan.specs(for: pack).first { $0.key == "A-out-DP2" })
+        let leg = try #require(pack.legs["A-out"])
+        let dp = try #require(leg.decisionPoints.first { $0.name == "DP2" })
+        let s = pack.settings
+        let cameraBack = s.snapshot.distance_m * sin(s.snapshot.pitch_deg * .pi / 180)
+        #expect(abs(Polyline(spec.approach).length - min(s.overlayArm_m, cameraBack * 0.9, dp.along)) < 0.5)
+        #expect(Polyline(spec.approach).length < cameraBack)
+        #expect(abs(Polyline(spec.exit).length - min(s.overlayArm_m, leg.main.length - dp.along)) < 0.5)
         #expect(Geo.distance(spec.approach.last!, spec.center) < 0.01)
         #expect(Geo.distance(spec.exit.first!, spec.center) < 0.01)
         #expect(spec.arms.isEmpty)
@@ -44,8 +52,11 @@ struct JunctionImagePlanTests {
         #expect(dp1.arms[0].extraMinutes == 2)
         // The arm heads west, away from the main route's exit east.
         let arm = Polyline(dp1.arms[0].points)
-        #expect(abs(arm.length - 60) < 1)
-        #expect(arm.end!.lon < F.origin.lon)
+        let pack = try pack()
+        let alt = try #require(pack.legs["A-out"]?.alternatives.first)
+        let expected = min(alt.sectionStart + pack.settings.overlayArm_m, alt.path.length) - alt.branchAlong
+        #expect(abs(arm.length - expected) < 1)
+        #expect(arm.point(at: 30).lon < dp1.center.lon, "it leaves westward")
         // On the way back the arm is at return DP1, where the reversed alternative leaves.
         let back = try #require(specs.first { $0.key == "A-back-DP1" })
         #expect(back.arms.map(\.id) == ["alt-park"])

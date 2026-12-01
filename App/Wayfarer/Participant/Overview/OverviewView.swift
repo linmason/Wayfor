@@ -34,7 +34,7 @@ struct OverviewView: View {
                     }
                     ForEach(bubbles.reversed()) { bubble in
                         if let p = projection.point(bubble.coordinate) {
-                            BubbleView(bubble: bubble, sha: model.runner.packSHA)
+                            BubbleView(bubble: bubble, sha: model.runner.packSHA, local: localView(at: bubble.coordinate, p))
                                 .position(p)
                                 .onTapGesture { open(bubble) }
                                 .onChange(of: projection.version, initial: true) { record(bubble, at: p) }
@@ -94,10 +94,18 @@ struct OverviewView: View {
         model.begin(to: .nextTurns, via: .tap)
     }
 
-    /// The bubble's circle on screen, for the bubble-to-strip morph (T2).
+    /// The bubble's circle on screen and its picture, for the bubble-to-strip morph (T2).
     private func record(_ bubble: Bubble, at p: CGPoint) {
         let d = bubble.diameter
         model.bubbleFrames[bubble.id] = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
+        model.bubbleLooks[bubble.id] = bubble.image.map { BubbleLook(image: $0, local: localView(at: bubble.coordinate, p)) }
+    }
+
+    /// The map's view at a junction: where points 5 m east and north of it land on screen.
+    private func localView(at c: LatLon, _ p: CGPoint) -> LocalView? {
+        guard let e = projection.point(Geo.destination(from: c, bearing: 90, distance: 5)),
+              let n = projection.point(Geo.destination(from: c, bearing: 0, distance: 5)) else { return nil }
+        return LocalView(at: p, east: e, north: n)
     }
 }
 
@@ -105,6 +113,8 @@ struct OverviewView: View {
 struct BubbleView: View {
     let bubble: Bubble
     let sha: String
+    /// The map's view at the bubble, which its picture is bent to.
+    var local: LocalView?
 
     /// The circle is centred on the junction; the pill hangs above it.
     var body: some View {
@@ -117,6 +127,15 @@ struct BubbleView: View {
         .accessibilityLabel(bubble.accessibilityLabel)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("bubble.\(bubble.id)")
+    }
+
+    /// The junction picture, bent to the map around the bubble.
+    @ViewBuilder private var picture: some View {
+        if let image = bubble.image {
+            BubblePicture(look: BubbleLook(image: image, local: local), sha: sha)
+        } else {
+            Rectangle().fill(Palette.alternative)
+        }
     }
 
     @ViewBuilder private var pill: some View {
@@ -147,14 +166,14 @@ struct BubbleView: View {
                 .overlay(Circle().stroke(.white, lineWidth: 2))
                 .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
         case .decision:
-            KeyedJunctionImage(key: bubble.imageKey, variant: .bubble, sha: sha)
+            picture
                 .frame(width: d, height: d)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(.white, lineWidth: 3))
                 .overlay(Circle().stroke(Palette.route, lineWidth: d >= 132 ? 4 : 2).padding(-2))
                 .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
         case .alternative:
-            KeyedJunctionImage(key: bubble.imageKey, variant: .bubble, sha: sha)
+            picture
                 .frame(width: d, height: d)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(.white, lineWidth: 3))

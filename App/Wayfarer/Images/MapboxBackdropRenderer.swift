@@ -13,9 +13,6 @@ struct MapboxBackdropRenderer: JunctionRenderer {
     /// How long to wait for the style and tiles before falling back to the plain backdrop.
     var timeout: TimeInterval = 20
 
-    /// Tilted enough to read as "seen while approaching", but not so far that the far arm shrinks away.
-    static let pitch = 40.0
-
     enum Failure: LocalizedError {
         case noStyle, timedOut, failed(String)
         var errorDescription: String? {
@@ -33,16 +30,15 @@ struct MapboxBackdropRenderer: JunctionRenderer {
         }
         let snapshotter = Snapshotter(options: MapSnapshotOptions(size: size, pixelRatio: 1))
         snapshotter.styleJSON = json
-        // Framed like the plain backdrop: the junction 60% of the way down, its arms with margin.
-        let metresAcross = 3.2 * max(Polyline(spec.approach).length, 40)
-        let metresPerPoint = metresAcross / Double(min(size.width, size.height))
+        // The same camera as the Flyover snapshot: centred on the junction, along the approach, at
+        // the spec's distance and pitch. Mapbox's camera stands 1.5 view-heights from the centre
+        // (its 36.87° field of view), which turns the distance into a zoom.
         let worldMetres = 40_075_016.686 * cos(spec.center.lat * .pi / 180)
         snapshotter.setCamera(to: CameraOptions(
             center: spec.center.coordinate,
-            padding: UIEdgeInsets(top: size.height * 0.2, left: 0, bottom: 0, right: 0),
-            zoom: log2(worldMetres / (512 * metresPerPoint)),
+            zoom: log2(1.5 * Double(size.height) * worldMetres / (512 * spec.distance_m)),
             bearing: spec.heading,
-            pitch: Self.pitch))
+            pitch: spec.pitch_deg))
         let note = "Base map, no imagery: \(reason)"
         return try await withCheckedThrowingContinuation { continuation in
             let run = SnapshotRun(snapshotter: snapshotter, continuation: continuation)
