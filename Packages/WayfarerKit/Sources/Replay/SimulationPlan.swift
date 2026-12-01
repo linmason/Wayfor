@@ -43,12 +43,27 @@ public struct SimulationPlan: Sendable, Equatable {
             guard (1 ... points.count).contains(fault.decisionPoint) else { return nil }
             let along = points[fault.decisionPoint - 1].along
             switch fault {
-            case .leave(_, let distance): replayFaults.append(.detour(atAlong: along, distance_m: distance, side: .right))
+            case .leave(_, let distance):
+                replayFaults.append(.detour(atAlong: along, distance_m: distance,
+                                            side: Self.leaveSide(on: path, at: along, distance: distance, leg: leg)))
             case .stop(_, let seconds): replayFaults.append(.stop(atAlong: along, seconds: seconds))
             case .dropGPS(_, let seconds): replayFaults.append(.gpsDrop(atAlong: along, seconds: seconds))
             }
         }
         return ReplayScript(path: path, speed_mps: settings.walkingSpeed_mps, noiseSD_m: noiseSD_m, seed: seed,
                             faults: replayFaults, startDate: startDate)
+    }
+
+    /// The way to leave: straight on past the turn, left or right, whichever ends up farthest from
+    /// every path of the leg. Decision points are turns, so one fixed side could walk down the
+    /// route's next street or onto an alternative.
+    static func leaveSide(on path: Polyline, at along: Double, distance: Double, leg: RouteLeg) -> ReplayScript.Side {
+        let here = path.point(at: along), course = ReplayScript.course(on: path, at: along)
+        let paths = leg.pathIDs.compactMap { leg.path($0) }
+        func clearance(_ side: ReplayScript.Side) -> Double {
+            let out = Geo.destination(from: here, bearing: course + side.turn, distance: distance)
+            return paths.map { $0.distance(to: out) }.min() ?? 0
+        }
+        return [ReplayScript.Side.ahead, .left, .right].max { clearance($0) < clearance($1) } ?? .ahead
     }
 }

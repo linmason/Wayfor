@@ -4,8 +4,7 @@ import StudyLog
 import SwiftUI
 import UIKit
 
-/// Participant mode during a leg. Phase 4 replaces the Wayfarer content with the four views; the
-/// way out stays the same: a 3 s two-finger long-press in the top-left corner, then the passcode,
+/// Participant mode during a leg: the participant views (spec §4) for a Wayfarer leg. The way out: a 3 s two-finger long-press in the top-left corner, then the passcode,
 /// opens the leg panel (spec §8). Nothing else here leads to researcher mode (AT13).
 struct LegScreen: View {
     @Environment(AppModel.self) private var model
@@ -18,8 +17,8 @@ struct LegScreen: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Group {
-                if runner.app == .wayfarer {
-                    WayfarerLegPlaceholder(runner: runner)
+                if runner.app == .wayfarer, let participant = study.participant {
+                    ParticipantShell(model: participant)
                 } else {
                     ControlLegPlaceholder()
                 }
@@ -53,58 +52,6 @@ struct LegScreen: View {
                 study.endLeg(reason: reason)
                 model.unlockResearcher()
             }
-        }
-    }
-}
-
-/// Stand-in for the participant views until Phase 4: the next junction's bubble, the minutes and
-/// the turn. No metres, street or place names (V0.1); the turn has a word as well as an arrow (V0.2).
-struct WayfarerLegPlaceholder: View {
-    @Environment(StudyModel.self) private var study
-    let runner: LegRunner
-
-    var body: some View {
-        let nav = runner.nav
-        VStack(spacing: 20) {
-            Spacer()
-            if nav?.phase == .arrived {
-                Label("Arrived", systemImage: "flag.checkered").font(.largeTitle.bold())
-            } else if let dp = nav?.nextDecisionPoint {
-                if let spec = JunctionImagePlan.specs(for: runner.routeLeg, settings: study.packs.active?.pack?.settings ?? .defaults)
-                    .first(where: { $0.decisionPoint.name == dp.name }) {
-                    JunctionImage(sha: runner.packSHA, spec: spec, variant: .bubble)
-                        .frame(width: 240, height: 240)
-                        .accessibilityLabel("The next junction")
-                }
-                Label(turnWord(dp.turn), systemImage: ValidationReportSections.symbol(dp.turn))
-                    .font(.title2.bold())
-                    .accessibilityIdentifier("leg.turn")
-            }
-            if let minutes = nav?.minutes, nav?.phase != .arrived {
-                Text("\(minutes) min").font(.system(size: 56, weight: .bold, design: .rounded)).monospacedDigit()
-                    .accessibilityLabel("\(minutes) minutes to go")
-                    .accessibilityIdentifier("leg.minutes")
-            }
-            if (runner.gpsLost || nav?.gpsLost == true) && nav?.phase != .arrived {
-                Label("Finding position", systemImage: "location.slash").foregroundStyle(.secondary)
-            }
-            if nav?.phase == .waitingForFix {
-                Label("Waiting for position", systemImage: "location").foregroundStyle(.secondary)
-            }
-            Spacer()
-            if runner.isSimulated {
-                Text("Simulated walk ×\(Int(runner.speed))").font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("leg.simulated")
-            }
-        }
-        .padding()
-    }
-
-    private func turnWord(_ turn: Turn) -> String {
-        switch turn {
-        case .left: "Turn left"
-        case .right: "Turn right"
-        case .straight: "Straight on"
         }
     }
 }
@@ -191,36 +138,68 @@ struct LegPanelView: View {
 
 /// The hidden corner: a 3 s two-finger long-press. With `-WFUITestGate` (Debug), a one-finger
 /// press works too, because UI tests can't press with two fingers.
+///
+/// The participant views have their own buttons in that corner (the next turns' back button), so
+/// the gate doesn't take touches itself: its recognisers sit on the window, listen only inside
+/// the corner, and let every touch through until the 3 s press is recognised.
 struct CornerGate: UIViewRepresentable {
     let allowOneFinger: Bool
     let action: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(action: action) }
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    func makeUIView(context: Context) -> GateView {
+        let view = GateView()
         view.backgroundColor = .clear
-        let two = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.fired(_:)))
+        view.isUserInteractionEnabled = false
+        let coordinator = context.coordinator
+        coordinator.gate = view
+        let two = UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.fired(_:)))
         two.numberOfTouchesRequired = 2
-        two.minimumPressDuration = 3
-        view.addGestureRecognizer(two)
+        view.recognizers.append(two)
         if allowOneFinger {
-            let one = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.fired(_:)))
-            one.minimumPressDuration = 3
-            view.addGestureRecognizer(one)
+            view.recognizers.append(UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.fired(_:))))
+        }
+        for recognizer in view.recognizers {
+            recognizer.minimumPressDuration = 3
+            recognizer.delegate = coordinator
         }
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
+    func updateUIView(_ uiView: GateView, context: Context) {
         context.coordinator.action = action
     }
 
-    final class Coordinator: NSObject {
+    /// Moves its recognisers onto whichever window it is in.
+    final class GateView: UIView {
+        var recognizers: [UILongPressGestureRecognizer] = []
+
+        override func willMove(toWindow newWindow: UIWindow?) {
+            super.willMove(toWindow: newWindow)
+            for recognizer in recognizers {
+                recognizer.view?.removeGestureRecognizer(recognizer)
+                newWindow?.addGestureRecognizer(recognizer)
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var action: () -> Void
+        weak var gate: GateView?
         init(action: @escaping () -> Void) { self.action = action }
+
         @objc func fired(_ recognizer: UILongPressGestureRecognizer) {
             if recognizer.state == .began { action() }
         }
+
+        /// Only touches in the corner, and only while nothing (the passcode, the panel) covers the walk.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let gate, let window = gate.window, window.rootViewController?.presentedViewController == nil else { return false }
+            return gate.bounds.contains(touch.location(in: gate))
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }

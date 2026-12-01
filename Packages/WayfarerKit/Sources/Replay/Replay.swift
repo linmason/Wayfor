@@ -50,8 +50,26 @@ public struct ReplayScript: Sendable {
         }
     }
 
-    public enum Side: Sendable, Equatable {
-        case left, right
+    /// How far back the walker's course is measured: at a corner it's the way they came in, not
+    /// the street they turn into.
+    public static let courseLookback_m = 10.0
+
+    /// The walker's course on arriving at `along`.
+    public static func course(on path: Polyline, at along: Double) -> Double {
+        path.bearing(at: max(0, along - courseLookback_m))
+    }
+
+    /// Which way a detour leaves the walker's course: `ahead` is walking straight on past a turn.
+    public enum Side: Sendable, Equatable, CaseIterable {
+        case left, right, ahead
+
+        var turn: Double {
+            switch self {
+            case .left: -90
+            case .right: 90
+            case .ahead: 0
+            }
+        }
     }
 }
 
@@ -151,10 +169,10 @@ public enum Replay {
 
         for fault in script.faults.sorted(by: { $0.along < $1.along }) {
             walk(to: min(fault.along, path.length))
-            let here = path.point(at: along), course = path.bearing(at: along)
+            let here = path.point(at: along), course = ReplayScript.course(on: path, at: along)
             switch fault {
             case let .detour(_, distance, side):
-                let out = Geo.destination(from: here, bearing: course + (side == .left ? -90 : 90), distance: distance)
+                let out = Geo.destination(from: here, bearing: course + side.turn, distance: distance)
                 let duration = distance / v
                 moves.append(Move(start_s: t, end_s: t + duration, kind: .straight(here, out)))
                 moves.append(Move(start_s: t + duration, end_s: t + 2 * duration, kind: .straight(out, here)))

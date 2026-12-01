@@ -18,6 +18,8 @@ final class StudyModel {
     private(set) var session: SessionRecord?
     /// The leg in progress, session or simulated. Participant mode shows while it is set.
     private(set) var runner: LegRunner?
+    /// The participant views of a Wayfarer leg in progress (spec §4).
+    private(set) var participant: ParticipantModel?
     private(set) var lastError: String?
 
     init(packs: PackStore = PackStore(), sessions: SessionStore = SessionStore(root: URL.documentsDirectory)) {
@@ -76,7 +78,7 @@ final class StudyModel {
             record.update(name) { $0.start = clock.startDate; $0.navPath = nil; $0.navPassed = nil }
             record.activeLeg = name
             save(record)
-            attach(runner)
+            attach(runner, settings: pack.settings, areas: item.areas)
             runner.start(.legStart(participant: record.participant, sequence: record.sequence.rawValue, app: leg.app.rawValue,
                                    route: leg.route, dir: leg.dir, sim: false))
         } catch {
@@ -99,6 +101,7 @@ final class StudyModel {
             save(record)
         }
         self.runner = nil
+        participant = nil
     }
 
     /// After a relaunch: the interrupted leg carries on in the same file (spec §8 Recovery).
@@ -112,7 +115,7 @@ final class StudyModel {
                                        url: url, clock: LegClock(resuming: start), restore: restore)
             record.update(name) { $0.restarts += 1 }
             save(record)
-            attach(runner)
+            attach(runner, settings: pack.settings, areas: item.areas)
             runner.resume()
         } catch {
             lastError = "The interrupted leg can't be resumed: \(error.localizedDescription)"
@@ -136,7 +139,7 @@ final class StudyModel {
             let runner = try LegRunner(name: "sim-\(key)", app: .wayfarer, routeLeg: routeLeg, settings: pack.settings,
                                        packSHA: pack.sha256, url: sessions.testRunURL(routeLeg: key, date: clock.startDate),
                                        clock: clock, simulation: (Replay.run(script), speed))
-            attach(runner)
+            attach(runner, settings: pack.settings, areas: item.areas)
             runner.start(.legStart(participant: "SIM", sequence: "-", app: "wayfarer", route: routeLeg.route,
                                    dir: routeLeg.direction.rawValue, sim: true))
         } catch {
@@ -146,7 +149,8 @@ final class StudyModel {
 
     // MARK: Helpers
 
-    private func attach(_ runner: LegRunner) {
+    private func attach(_ runner: LegRunner, settings: SiteSettings, areas: AreaSet?) {
+        participant = runner.app == .wayfarer ? ParticipantModel(runner: runner, settings: settings, areas: areas) : nil
         if !runner.isSimulated {
             runner.onProgress = { [weak self] path, passed in
                 guard let self, var record = self.session else { return }

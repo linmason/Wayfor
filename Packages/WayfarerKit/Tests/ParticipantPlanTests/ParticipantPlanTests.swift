@@ -1,0 +1,166 @@
+import Foundation
+import GeoKit
+import NavEngine
+import Replay
+import SitePack
+import StudyLog
+import Testing
+import TestSupport
+@testable import ParticipantPlan
+
+/// Walks the engine to a point, so plans see a real state.
+func state(on leg: RouteLeg, settings: SiteSettings, upTo along: Double) -> NavState {
+    var engine = NavEngine(leg: leg, settings: settings)
+    let path = Polyline(leg.main.slice(from: 0, to: along))
+    for step in Replay.run(ReplayScript(path: path, speed_mps: settings.walkingSpeed_mps)) {
+        if let fix = step.fix { _ = engine.handle(fix) }
+    }
+    return engine.state
+}
+
+struct OverviewPlanTests {
+    let pack = Fixtures.load(Fixtures.pack()).pack!
+    var leg: RouteLeg { pack.legs["A-out"]! }
+
+    @Test func bubblesAtTheStart() {
+        let s = state(on: leg, settings: pack.settings, upTo: 10)
+        let bubbles = OverviewPlan.bubbles(leg: leg, state: s, settings: pack.settings)
+        #expect(bubbles.map(\.id) == ["DP1", "DP2", "DP3", "alt-park", "place-Cafe", "destination"])
+        #expect(bubbles.prefix(3).map(\.diameter) == [132, 84, 84])
+        #expect(bubbles[0].imageKey == "A-out-DP1")
+        #expect(bubbles[0].kind == .decision(.right))
+        // DP1 is 90 m on at 1.35 m/s: 2 minutes, rounded up.
+        #expect(bubbles[0].minutes == 2)
+        #expect(bubbles[3].kind == .alternative(type: "park", extraMinutes: 2))
+        #expect(bubbles[3].imageKey == "A-out-alt-park-DP1")
+        #expect(bubbles[5].minutes == s.minutes)
+        // No metres, street or place names in what VoiceOver reads (V0.1).
+        #expect(bubbles.map(\.accessibilityLabel) == ["Turn right in 2 minutes", "Turn left in 3 minutes", "Straight on in 4 minutes",
+                                                      "Alternative through the park, 2 minutes longer", "Saved café", "Destination in 5 minutes"])
+    }
+
+    @Test func passedPointsAndTakenAlternativesDropOut() {
+        let s = state(on: leg, settings: pack.settings, upTo: 230)
+        let bubbles = OverviewPlan.bubbles(leg: leg, state: s, settings: pack.settings)
+        #expect(bubbles.map(\.id) == ["DP3", "destination"], "past the branch: the alternative's bubble goes")
+        #expect(bubbles[0].diameter == 132)
+    }
+
+    @Test func onlyTheNextFourTurnsShowImages() throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let a = try #require(oslo.legs["A-out"])
+        let s = state(on: a, settings: oslo.settings, upTo: 5)
+        let turns = OverviewPlan.bubbles(leg: a, state: s, settings: oslo.settings).filter { if case .decision = $0.kind { true } else { false } }
+        #expect(turns.count == 6)
+        #expect(turns.map(\.diameter) == [132, 84, 84, 64, 64, 64])
+        #expect(turns.map { $0.imageKey != nil } == [true, true, true, true, false, false])
+    }
+
+    @Test func framingFacesTheDestination() {
+        let s = state(on: leg, settings: pack.settings, upTo: 10)
+        let framing = OverviewPlan.framing(leg: leg, state: s)
+        let walker = LatLon(lat: s.lastFix!.lat, lon: s.lastFix!.lon)
+        #expect(abs(Geo.signedAngle(from: Geo.bearing(from: walker, to: leg.destination), to: framing.bearing)) < 0.01)
+        #expect(framing.coordinates.contains(leg.destination))
+        #expect(framing.coordinates.contains { Geo.distance($0, Fixtures.p(-80, 175)) < 1 }, "the alternative is framed too")
+    }
+
+    @Test func nextTurnsAreUpToFour() throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let a = try #require(oslo.legs["A-out"])
+        let strips = NextTurnsPlan.strips(leg: a, state: state(on: a, settings: oslo.settings, upTo: 5), settings: oslo.settings)
+        #expect(strips.map(\.id) == ["DP1", "DP2", "DP3", "DP4"])
+        #expect(strips.map(\.imageKey) == ["A-out-DP1", "A-out-DP2", "A-out-DP3", "A-out-DP4"])
+        #expect(zip(strips, strips.dropFirst()).allSatisfy { $0.minutes <= $1.minutes })
+    }
+}
+
+struct CompassPlanTests {
+    typealias F = Fixtures
+    let walker = Fixtures.p(0, 0)
+
+    func square(_ kind: AreaSet.Kind, _ e: Double, _ n: Double, _ size: Double) -> AreaSet.Area {
+        AreaSet.Area(kind: kind, ring: [F.p(e, n), F.p(e + size, n), F.p(e + size, n + size), F.p(e, n + size)])
+    }
+
+    @Test func anAreaIsAnArcOfItsBearings() throws {
+        // A park 100–200 m east, from 50 m south to 50 m north: about 63°–117°... seen from the walker.
+        let set = AreaSet(packSHA256: "x", areas: [square(.park, 100, -50, 100)])
+        let arcs = CompassPlan.arcs(areas: set, walker: walker, range: 500)
+        let arc = try #require(arcs.first)
+        #expect(arcs.count == 1)
+        #expect(abs(arc.start - 63.4) < 1 && abs(arc.end - 116.6) < 1, "\(arc)")
+    }
+
+    @Test func arcsAcrossNorthAndInsideAndOutOfRange() throws {
+        let north = AreaSet(packSHA256: "x", areas: [square(.water, -50, 100, 100)])
+        let arc = try #require(CompassPlan.arcs(areas: north, walker: walker, range: 500).first)
+        #expect(arc.start > 300 && arc.end < 60, "wraps through north: \(arc)")
+        #expect(abs(arc.span - 53.1) < 1)
+        let inside = AreaSet(packSHA256: "x", areas: [square(.park, -20, -20, 40)])
+        #expect(CompassPlan.arcs(areas: inside, walker: walker, range: 500).first?.span == 360)
+        let far = AreaSet(packSHA256: "x", areas: [square(.busy, 600, 600, 50)])
+        #expect(CompassPlan.arcs(areas: far, walker: walker, range: 500).isEmpty)
+    }
+
+    @Test func overlappingArcsOfAKindMerge() {
+        let set = AreaSet(packSHA256: "x", areas: [square(.park, 100, -50, 100), square(.park, 100, 0, 100), square(.water, 100, 0, 100)])
+        let arcs = CompassPlan.arcs(areas: set, walker: walker, range: 500)
+        #expect(arcs.filter { $0.kind == .park }.count == 1)
+        #expect(arcs.filter { $0.kind == .water }.count == 1)
+    }
+
+    @Test func previewTurnExitAndIcons() throws {
+        let pack = F.load(F.pack()).pack!
+        let leg = pack.legs["A-out"]!
+        let s = state(on: leg, settings: pack.settings, upTo: 50)
+        // DP1 is 50 m away, inside the 60 m ring; DP2 is the first turn outside it.
+        #expect(CompassPlan.nextIsInsideRing(leg: leg, state: s, settings: pack.settings))
+        let preview = try #require(CompassPlan.previewTurn(leg: leg, state: s, settings: pack.settings))
+        #expect(preview.point.name == "DP2")
+        #expect(preview.point.turn == .left)
+        // The route leaves the ring heading east after DP1, so the exit is to the north-east.
+        let exit = try #require(CompassPlan.exitBearing(leg: leg, state: s, settings: pack.settings))
+        #expect(exit > 0 && exit < 90, "\(exit)")
+        let icons = CompassPlan.icons(leg: leg, state: s, settings: pack.settings)
+        #expect(icons.contains { $0.kind == .destination })
+        #expect(icons.contains { $0.kind == .place(symbol: "cafe") })
+        #expect(icons.contains { $0.kind == .turn(.left) })
+        #expect(abs(Polyline(CompassPlan.walked(leg: leg, state: s, settings: pack.settings)).length - 50) < 1.5)
+    }
+}
+
+struct AreaLabelTests {
+    typealias F = Fixtures
+
+    @Test func largestFirstSpacedAndNearTheWalk() {
+        let big = AreaSet.Area(kind: .park, ring: [F.p(-100, 0), F.p(-20, 0), F.p(-20, 80), F.p(-100, 80)])
+        let small = AreaSet.Area(kind: .park, ring: [F.p(-40, 20), F.p(-30, 20), F.p(-30, 30), F.p(-40, 30)])
+        let far = AreaSet.Area(kind: .water, ring: [F.p(900, 0), F.p(950, 0), F.p(950, 50), F.p(900, 50)])
+        let route = Polyline([F.p(0, 0), F.p(0, 100)])
+        let labels = AreaLabels.pick(AreaSet(packSHA256: "x", areas: [small, big, far]), near: [route], within: 100, spacing: 150, perKind: 3)
+        #expect(labels.count == 1, "the small park is too close to the big one, the water too far from the walk")
+        #expect(labels.first?.kind == .park)
+        #expect(Geo.distance(labels.first!.coordinate, F.p(-60, 40)) < 1)
+        // Flat-frame area: within 1% of the true 80 × 80 m, enough to rank labels.
+        #expect(abs(AreaLabels.area(of: big.ring) - 6400) < 64)
+    }
+}
+
+struct DragRuleTests {
+    @Test func pastTwoThirdsOrAFlickCompletes() {
+        #expect(DragRule.progress(translation: 200, distance: 300) == 2.0 / 3.0)
+        #expect(!DragRule.completes(progress: 0.6, velocity: 100))
+        #expect(DragRule.completes(progress: 0.7, velocity: 0))
+        #expect(DragRule.completes(progress: 0.2, velocity: 1500))
+        #expect(!DragRule.completes(progress: 0.9, velocity: -1500) == false, "a flick the other way still lets a far drag complete")
+        #expect(DragRule.progress(translation: -50, distance: 300) == 0)
+        #expect(DragRule.progress(translation: 500, distance: 300) == 1)
+    }
+
+    @Test func headingIsLoggedAtMostTwiceASecond() {
+        var gate = HeadingLogGate()
+        let allowed = stride(from: Int64(0), to: 3000, by: 100).filter { gate.allows(at: $0) }
+        #expect(allowed == [0, 500, 1000, 1500, 2000, 2500])
+    }
+}

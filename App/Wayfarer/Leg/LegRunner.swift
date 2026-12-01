@@ -101,8 +101,12 @@ final class LegRunner {
                             acc: location.horizontalAccuracy, spd: location.speed, crs: location.course))
         }
         if let replay {
-            let offset = recorder.stamp().ms, factor = speed, start = recorder.clock.startDate
+            let factor = speed, start = recorder.clock.startDate
             tasks.append(Task { @MainActor [weak self] in
+                // The walk starts when this task does, which can be a second after the leg while
+                // the app is still busy. Read the leg clock at the same moment, or every fix is
+                // stamped that much (times the speed) before the events it causes.
+                guard let offset = self?.recorder.stamp().ms else { return }
                 let began = ContinuousClock.now
                 for step in replay {
                     let due = began + .milliseconds(Int64(Double(step.ms) / factor))

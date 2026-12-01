@@ -116,6 +116,8 @@ public struct NavEngine: Sendable {
     private let decisionPoints: [String: [(point: DecisionPoint, along: Double)]]
     private var passedNames = Set<String>()
     private var switchCounts: [String: Int] = [:]
+    /// The furthest point reached on the active path: line changes on foot follow it.
+    private var progress_m: Double = 0
     private var offSince_ms: Int64?
     private var onRouteCount = 0
     private var watchdog: GPSWatchdog
@@ -149,6 +151,7 @@ public struct NavEngine: Sendable {
         let along = decisionPoints[state.activePath]?.last { passedNames.contains($0.point.name) }?.along ?? 0
         tracks[state.activePath]?.along = along
         state.along_m = along
+        progress_m = along
         state.line = leg.lineName(onPath: state.activePath, at: along)
         refresh(position: nil)
     }
@@ -286,8 +289,11 @@ public struct NavEngine: Sendable {
         var result: String?
         for id in leg.pathIDs where id != active {
             guard let track = tracks[id] else { continue }
+            // Only where the two paths differ: from branch_m past the branch to branch_m before
+            // they meet again. Where they share a street, nearer means nothing.
             let pastBranch = track.along > divergence(of: id, from: active) + settings.branch_m
-            if pastBranch, track.near <= settings.snap_m, track.near < current.near {
+            let beforeRejoin = track.along < convergence(of: id, from: active) - settings.branch_m
+            if pastBranch, beforeRejoin, track.near <= settings.snap_m, track.near < current.near {
                 switchCounts[id, default: 0] += 1
                 if switchCounts[id]! >= settings.switchFixes, result == nil { result = id }
             } else {
@@ -308,6 +314,15 @@ public struct NavEngine: Sendable {
         }
     }
 
+    /// Where path `id` meets path `other` again, in metres along `id`.
+    private func convergence(of id: String, from other: String) -> Double {
+        switch (leg.alternative(id), leg.alternative(other)) {
+        case (let a?, _): return a.sectionEnd
+        case (nil, let b?): return b.rejoinAlong
+        case (nil, nil): return .infinity
+        }
+    }
+
     private mutating func changePath(to id: String, via: String) -> [NavEvent] {
         var events: [NavEvent] = []
         if let zone = state.zone {
@@ -317,13 +332,24 @@ public struct NavEngine: Sendable {
         for key in switchCounts.keys { switchCounts[key] = 0 }
         state.activePath = id
         state.along_m = tracks[id]?.along ?? 0
+        progress_m = state.along_m
         events += updateLine(via: via)
         return events
     }
 
     /// Logs a change of line: by a switch, or by walking into or out of an alternative's section.
+    /// A switch names the line where the walker is. On foot, a section's end counts once the
+    /// furthest point reached is `branch_m` past it, so the line only moves forward and GPS noise
+    /// at the boundary can't flip it back and forth: each `route_switch` is a study measure.
     private mutating func updateLine(via: String?) -> [NavEvent] {
-        let line = leg.lineName(onPath: state.activePath, at: state.along_m)
+        progress_m = max(progress_m, state.along_m)
+        let line: String
+        if via != nil {
+            line = leg.lineName(onPath: state.activePath, at: state.along_m)
+        } else {
+            line = leg.lineName(onPath: state.activePath, at: progress_m)
+            guard line == leg.lineName(onPath: state.activePath, at: progress_m - settings.branch_m) else { return [] }
+        }
         guard line != state.line else { return [] }
         let from = state.line
         state.line = line
@@ -427,10 +453,14 @@ public struct NavEngine: Sendable {
         state.nextDecisionPoint = next?.point
         state.minutes = minutes(remaining: path.length - state.along_m)
 
+        // An alternative is ahead until the walker passes where it leaves the path they follow.
+        // Judged on that path: the alternative's own track stops moving once the walker is away
+        // from it, and could keep it "ahead" all the way to the destination.
         var alternatives: [String: Int] = [:]
         for alt in leg.alternatives where alt.id != state.activePath {
-            let along = tracks[alt.id]?.along ?? 0
-            if along < alt.sectionStart { alternatives[alt.id] = minutes(remaining: alt.path.length - along) }
+            guard state.along_m < divergence(of: state.activePath, from: alt.id) else { continue }
+            let along = tracks[alt.id]?.along ?? state.along_m
+            alternatives[alt.id] = minutes(remaining: alt.path.length - along)
         }
         state.alternativeMinutes = alternatives
 

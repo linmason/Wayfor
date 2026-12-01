@@ -78,6 +78,41 @@ struct AcceptanceScenarioTests {
         #expect(drive.count { $0 == .arrive } == 1)
     }
 
+    /// An alternative is offered only until the walker passes its branch on the main route; then
+    /// its bubble and line go. Found on B, whose alternative leaves at the last decision point.
+    @Test(arguments: ["A-out", "A-back", "B-out", "B-back"])
+    func alternativesGoOnceTheirBranchIsPassed(legKey: String) throws {
+        let leg = try #require(Oslo.pack.legs[legKey])
+        let alt = try #require(leg.alternatives.first)
+        var drive = Drive(leg: leg, settings: settings)
+        drive.run(Replay.run(ReplayScript(path: leg.main, speed_mps: speed, noiseSD_m: 5, seed: 1)))
+        let walking = drive.states.filter { $0.state.phase == .onRoute }
+        let before = walking.filter { $0.state.along_m < alt.branchAlong - settings.branch_m }
+        let after = walking.filter { $0.state.along_m > alt.branchAlong + 1 }
+        // On a back leg the alternative can leave right at the start, with no "before".
+        #expect(!after.isEmpty)
+        #expect(before.allSatisfy { $0.state.alternativeMinutes[alt.id] != nil }, "\(legKey) offered before its branch")
+        #expect(after.allSatisfy { $0.state.alternativeMinutes[alt.id] == nil }, "\(legKey) gone after its branch")
+    }
+
+    /// GPS noise at the rejoin must not flip the line back and forth: each `route_switch` is a
+    /// study measure. Found on a ×10 simulated walk in the app (Phase 4).
+    @Test(arguments: ["A-out", "A-back", "B-out", "B-back"])
+    func noiseAtTheRejoinLogsOneSwitchEachWay(legKey: String) throws {
+        let leg = try #require(Oslo.pack.legs[legKey])
+        let alt = try #require(leg.alternatives.first)
+        for seed in 1 ... 20 as ClosedRange<UInt64> {
+            var drive = Drive(leg: leg, settings: settings)
+            drive.run(Replay.run(ReplayScript(path: alt.path, speed_mps: speed, noiseSD_m: 5, seed: seed)))
+            let switches = drive.events.compactMap { e -> String? in
+                if case .routeSwitch(let from, let to, let via) = e.event { return "\(from)>\(to):\(via)" }
+                return nil
+            }
+            let rejoins = alt.sectionEnd < alt.path.length - 1 ? ["\(alt.id)>main:rejoin"] : []
+            #expect(switches == ["main>\(alt.id):switch"] + rejoins, "\(legKey) seed \(seed)")
+        }
+    }
+
     @Test func turningBackOntoTheMainRouteSwitchesBack() throws {
         let leg = try #require(Oslo.pack.legs["A-out"])
         let alt = try #require(leg.alternatives.first)
@@ -94,6 +129,22 @@ struct AcceptanceScenarioTests {
     }
 
     // MARK: AT5 off route
+
+    /// The Simulate screen's "leave at a decision point" really leaves: decision points are turns,
+    /// and stepping to one fixed side can walk down the next street or onto an alternative. Found
+    /// on a simulated walk in the app (Phase 4).
+    @Test(arguments: SitePack.legKeys)
+    func leavingAtAnyDecisionPointGoesOffRouteAndBack(legKey: String) throws {
+        let leg = try #require(Oslo.pack.legs[legKey])
+        for k in 1 ... leg.decisionPoints.count {
+            let plan = SimulationPlan(noiseSD_m: 0, faults: [.leave(decisionPoint: k, distance_m: 20)])
+            let script = try #require(plan.script(for: leg, settings: settings, startDate: Date()))
+            var drive = Drive(leg: leg, settings: settings)
+            drive.run(Replay.run(script))
+            #expect(drive.count { if case .offRoute = $0 { true } else { false } } == 1, "\(legKey) leaving at DP\(k)")
+            #expect(drive.count { if case .onRoute = $0 { true } else { false } } == 1, "\(legKey) back from DP\(k)")
+        }
+    }
 
     @Test(arguments: ["A-out", "B-out", "A-back"])
     func aTwentyMetreDetourIsOffRouteThenBack(legKey: String) throws {

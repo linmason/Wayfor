@@ -50,6 +50,18 @@ final class JunctionImageStore {
         UIImage(contentsOfFile: url(for: spec, variant: variant, sha: sha).path)
     }
 
+    @ObservationIgnored private let cache = NSCache<NSString, UIImage>()
+
+    /// An image by junction key (`A-out-DP3`), cached: participant views redraw often.
+    func image(key: String, variant: ImageVariant, sha: String) -> UIImage? {
+        let name = "\(key)-\(variant.rawValue).png"
+        let id = "\(sha)/\(name)\(generation)" as NSString
+        if let hit = cache.object(forKey: id) { return hit }
+        guard let image = UIImage(contentsOfFile: folder(for: sha).appending(path: name).path) else { return nil }
+        cache.setObject(image, forKey: id)
+        return image
+    }
+
     func manifest(sha: String) -> [String: Entry] {
         (try? JSONDecoder().decode([String: Entry].self, from: Data(contentsOf: folder(for: sha).appending(path: "manifest.json")))) ?? [:]
     }

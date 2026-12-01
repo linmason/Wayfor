@@ -12,6 +12,17 @@ struct LaunchOptionsTests {
         #expect(o.problems.isEmpty)
     }
 
+    @Test func parsesTheSimulationPlan() {
+        let o = LaunchOptions.parse(["-WFAutoSim", "A-out", "5", "-WFSimLine", "alt-park", "-WFSimLeave", "3", "20"])
+        #expect(o.simLine == "alt-park")
+        #expect(o.simLeave == LaunchOptions.SimLeave(decisionPoint: 3, distance_m: 20))
+        #expect(o.problems.isEmpty)
+        let bad = LaunchOptions.parse(["-WFSimLeave", "0", "20", "-WFSimLine"])
+        #expect(bad.simLeave == nil)
+        #expect(bad.simLine == nil)
+        #expect(bad.problems.count == 2)
+    }
+
     @Test func ignoresBadValues() {
         let o = LaunchOptions.parse(["-WFPasscode", "12345", "-WFAutoSim", "A-out", "3", "-WFInstallPack"])
         #expect(o.passcode == nil)

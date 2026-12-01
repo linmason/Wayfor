@@ -307,6 +307,38 @@ Decisions and deviations, for review:
 
 **Exit gate:** on the iPhone, a simulated walk at ×5 through all views, with compass mode turning smoothly as the phone turns (AT16 at the desk).
 
+**Status (1 Dec): Simulator part done.**
+
+- **Tests:** `swift test` passes 148 tests, including 12 for the new `ParticipantPlan` module and three new engine scenarios (below). The app's unit tests and every UI test pass, including ten new participant tests (AT17 and the heading slider) and the updated AT13.
+- **Checked on the Simulator** by simulated walks, from the test-run logs and screenshots:
+  - **AT3:** every leg (A and B, out and back) passes DP1–DP6 once each, in order, then arrives. The overview reframes on each pass.
+  - **AT4:** walking `alt-park` on A-out switches the line 15.2 m past the branch (limit 20 m), with no prompt, and the minutes go from 10 to 11. It rejoins main once.
+  - **AT5:** a 20 m detour at DP4 logs `off_route` 5.1 s after the walker is consistently out (limit 7 s), then `on_route` on the way back. Compass mode shows it. The ±15° arrow rule is checked on every off-route fix in `swift test`; the Simulator can't judge the angle on screen because the inner ring has no imagery.
+  - **AT15, online:** screenshots of the overview at every decision point of A-out and B-out show parks, water and busy areas tinted, with no labels or POIs. The offline half is the iPhone's.
+- **The iPhone half of the exit gate** is Mason's: a ×5 walk through all views, and compass mode turning with the phone (AT16 at the desk). The inner ring's imagery, its scale and its line widths can only be judged there, because MapKit tiles don't load on this Mac.
+
+Decisions and deviations, for review:
+
+- **`ParticipantPlan`** is a new pure module in WayfarerKit. It works out what each view shows and where: bubbles and their sizes, the overview's framing points, the strips, the compass arcs and icons, area-word placement, the drag rule (⅔ or a 900 pt/s flick) and the 2 Hz heading-log gate. The SwiftUI views only draw it.
+- **Overview camera:** Mapbox's `camera(for:)` left a pitched walk about two zoom levels too small. The app fits the points itself: it starts from Mapbox's flat fit, then corrects zoom and centre against where the points actually land at 50° pitch. The trial cameras are undone before a frame draws.
+- **Framing margin (V1.1):** 24 pt around each bubble and its minutes pill, below the top bar, inside the safe area.
+- **Mapbox attribution:** its "i" button opens links out of the app, which participant mode can't allow (AT13). It is hidden through Mapbox's `@_spi(Restricted)` option, which Mapbox allows when the attribution is shown another way. "© Mapbox © OpenStreetMap" is written beside the logo as plain text.
+- **Corner gate:** the next turns' back button sits in the top-left corner (canvas screen 2), where the gate's view used to swallow every touch. The gate's long-press recognisers now sit on the window, listen only inside the corner while nothing is presented, and let touches through until the 3 s press is recognised.
+- **Compass mode:**
+  - The inner map is twice as tall as the ring centre is low, so the walker sits under the walker's disc.
+  - The top bar shows here too, with the preview turn's pill below it (canvas screen 3).
+  - The Simulator reports a heading but never sends one, so it counts as having no compass. Debug builds show the heading slider there, and the replay's course is the heading until the slider moves.
+- **Next turns:** the top strip's pill sits below the back button (canvas screen 2).
+- **Not built from the canvas yet:** the speaker button (cues are Phase 5) and the north needle in compass mode, which the spec doesn't ask for.
+- **Test hooks (Debug only):** `-WFUITestLog` shows the last `view` events for the AT17 tests. `-WFSimLine` and `-WFSimLeave` choose the auto-sim's line and a detour, for AT4 and AT5.
+- **Bugs the walks found in earlier phases, fixed:**
+  - **Line flips at the rejoin (engine, Phase 2):** with GPS noise near the end of an alternative, the logged line went main ↔ alternative eight times in about 20 s. Each `route_switch` is a study measure. Walking across a section's end now counts once the furthest point reached is `branch_m` past it, so the line only moves forward on foot. Path switches also no longer happen within `branch_m` of where two paths meet again, where they share a street. New test: 20 noisy walks of each leg's alternative log exactly one switch in and one rejoin.
+  - **"Leave at a decision point" stayed on the route (replay, Phase 3):** the detour always stepped right of the course read at the decision point, which at a corner is already the next street. It could walk down the route or onto an alternative, so no `off_route` came. The course is now the way the walker came in, and the detour goes straight on, left or right, whichever ends farthest from every path. New test: leaving at every decision point of every leg goes off route and back.
+  - **Simulated logs out of order (app, Phase 3):** fixes were stamped up to a second (times the speed) before the events they caused, because the replay's start was read before its task began. Both are now read together; events land within 0.1 s of their fix. Only test runs were affected: live fixes are stamped on arrival.
+  - **Alternatives offered after their branch (engine, Phase 2):** whether an alternative was still ahead was judged from the walker's position on the alternative's own path, which stops updating once the walker is away from it. B's alternative leaves at DP6, so its "+3 min" bubble and dashed line stayed up to the destination. It is now judged on the path the walker follows: ahead until they pass its branch. New test on every leg.
+  - Small: the solid bubbles for turns beyond four were see-through, area words could sit on the attribution or under the top bar, and on arrival the top bar said "1 min" (minutes never go below 1); it now says "Arrived".
+- **AT13 checks the buttons a participant can reach.** Mapbox's hidden ornaments (compass, attribution) stay in the UI-test element tree but can't be touched, so the test skips buttons that aren't hittable.
+
 ## Phase 5 — Lock screen, cues, control legs, background (spec week 5)
 
 **Build**

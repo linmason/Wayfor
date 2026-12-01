@@ -71,7 +71,9 @@ final class AppModel {
             }
         }
         if let sim = launch.autoSim {
-            study.startSimulation(routeLeg: sim.routeLeg, plan: SimulationPlan(), speed: sim.speed)
+            let faults = launch.simLeave.map { [SimulationPlan.Fault.leave(decisionPoint: $0.decisionPoint, distance_m: $0.distance_m)] }
+            study.startSimulation(routeLeg: sim.routeLeg, plan: SimulationPlan(line: launch.simLine ?? "main", faults: faults ?? []),
+                                  speed: sim.speed)
             if let error = study.lastError { logger.error("-WFAutoSim: \(error, privacy: .public)") }
         }
         if let name = launch.runSpike {

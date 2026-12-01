@@ -100,7 +100,20 @@ final class ResearcherFlowUITests: XCTestCase {
     func testParticipantModeHasNoWayOutWithoutThePasscode() {
         let app = launch(["-WFInstallPack", "oslo-dev", "-WFAutoSim", "B-out", "1"])
         XCTAssertTrue(app.descendants(matching: .any)["leg.simulated"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.buttons.count, 0, "participant mode has no buttons")
+        // Every button in every participant view only changes view, and none leads out.
+        assertOnlyParticipantButtons(app, in: "overview")
+        app.buttons["north"].tap()
+        app.buttons["compass-btn"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["participant.compass"].waitForExistence(timeout: 5))
+        assertOnlyParticipantButtons(app, in: "compass mode")
+        app.buttons["compass-btn"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["participant.overview"].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bubble.'")).firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["participant.next_turns"].waitForExistence(timeout: 5))
+        assertOnlyParticipantButtons(app, in: "the next turns")
+        app.buttons["back-btn"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["participant.overview"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["passcode.title"].exists)
         XCTAssertEqual(app.textFields.count + app.searchFields.count, 0, "and no search")
         // One finger in the corner, long, does nothing without the test gate.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.1)).press(forDuration: 4)
@@ -111,6 +124,18 @@ final class ResearcherFlowUITests: XCTestCase {
         app.tap()
         XCTAssertTrue(app.descendants(matching: .any)["leg.simulated"].exists)
         XCTAssertFalse(app.navigationBars["Researcher"].exists)
+    }
+
+    /// Every button a participant can reach is one of the views' own: bubbles, north, compass
+    /// mode and back (spec §4). Mapbox's hidden ornaments (compass, attribution) stay in the
+    /// element tree but can't be touched.
+    private func assertOnlyParticipantButtons(_ app: XCUIApplication, in view: String) {
+        let allowed: Set<String> = ["north", "compass-btn", "back-btn"]
+        for button in app.buttons.allElementsBoundByIndex where button.isHittable {
+            let id = button.identifier
+            XCTAssertTrue(allowed.contains(id) || id.hasPrefix("bubble."),
+                          "unexpected button '\(id)' '\(button.label)' at \(button.frame) in \(view)")
+        }
     }
 
     func testCancellingThePasscodeReturnsToTheWalk() {

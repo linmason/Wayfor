@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "NavEngine", targets: ["NavEngine"]),
         .library(name: "Replay", targets: ["Replay"]),
         .library(name: "ControlLeg", targets: ["ControlLeg"]),
+        .library(name: "ParticipantPlan", targets: ["ParticipantPlan"]),
     ],
     targets: [
         // Geometry: projection, distance, bearing, smoothing.
@@ -26,6 +27,8 @@ let package = Package(
         .target(name: "NavEngine", dependencies: ["GeoKit", "SitePack", "StudyLog"]),
         // Simulated walks.
         .target(name: "Replay", dependencies: ["GeoKit", "StudyLog", "SitePack"]),
+        // What the participant views show: bubbles, strips, compass ring, drag rule (spec §4).
+        .target(name: "ParticipantPlan", dependencies: ["GeoKit", "SitePack", "NavEngine"]),
         // Google Maps control legs. Spec G3: depends on StudyLog ONLY, never on NavEngine.
         .target(name: "ControlLeg", dependencies: ["StudyLog"]),
 
@@ -38,5 +41,6 @@ let package = Package(
         .testTarget(name: "ReplayTests", dependencies: ["Replay", "GeoKit", "SitePack", "TestSupport"]),
         .testTarget(name: "NavEngineTests", dependencies: ["NavEngine", "SitePack", "Replay", "StudyLog", "TestSupport"]),
         .testTarget(name: "ControlLegTests", dependencies: ["ControlLeg", "StudyLog"]),
+        .testTarget(name: "ParticipantPlanTests", dependencies: ["ParticipantPlan", "NavEngine", "SitePack", "Replay", "StudyLog", "TestSupport"]),
     ]
 )
