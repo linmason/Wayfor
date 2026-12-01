@@ -124,13 +124,23 @@ final class JunctionImageStore {
         return Entry(imagery: square.imagery && wide.imagery, override: false, note: square.note ?? wide.note)
     }
 
-    /// Tries the renderer; with no imagery, falls back to the plain backdrop so the overlay can still be checked.
+    /// Tries the renderer. With no imagery, the junction is drawn on the site's base map, so it
+    /// still shows its streets; if even that fails, on the plain backdrop, so the overlay can be checked.
     private func base(_ spec: JunctionImageSpec, size: CGSize) async throws -> RenderedBase {
+        var reason: String
         do {
             return try await renderer.base(for: spec, size: size)
         } catch {
-            return try await PlainBackdropRenderer(reason: error.localizedDescription).base(for: spec, size: size)
+            reason = error.localizedDescription
         }
+        if !(renderer is MapboxBackdropRenderer) {
+            do {
+                return try await MapboxBackdropRenderer(reason: reason).base(for: spec, size: size)
+            } catch {
+                reason += "; \(error.localizedDescription)"
+            }
+        }
+        return try await PlainBackdropRenderer(reason: reason).base(for: spec, size: size)
     }
 
     private func write(_ image: UIImage, spec: JunctionImageSpec, variant: ImageVariant, sha: String) throws {

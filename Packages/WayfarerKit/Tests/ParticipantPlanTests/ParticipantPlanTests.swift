@@ -52,7 +52,7 @@ struct OverviewPlanTests {
         let s = state(on: a, settings: oslo.settings, upTo: 5)
         let turns = OverviewPlan.bubbles(leg: a, state: s, settings: oslo.settings).filter { if case .decision = $0.kind { true } else { false } }
         #expect(turns.count == 6)
-        #expect(turns.map(\.diameter) == [132, 84, 84, 64, 64, 64])
+        #expect(turns.map(\.diameter) == [132, 84, 84, 64, 36, 36])
         #expect(turns.map { $0.imageKey != nil } == [true, true, true, true, false, false])
     }
 

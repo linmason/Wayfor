@@ -29,6 +29,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     public var savedPlaceAttach_m: Double
     public var offlineMargin_m: Double
     public var snapshot: Snapshot
+    /// The street network as white lines on the overview (canvas screen 1); off leaves only the tints.
     public var faintStreets: Bool
     public var busyIncludesRoads: Bool
     /// How far ahead of the last position (plus the walking distance since) a fix may snap.
@@ -92,7 +93,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         walkingSpeed_mps: 1.35, arrival_m: 15, returnAlternatives: true,
         exitLookahead_m: 20, compassRadius_m: 60, compassArcRange_m: 500,
         headingSmoothing_s: 0.3, savedPlaceAttach_m: 40, offlineMargin_m: 300,
-        snapshot: .defaults, faintStreets: false, busyIncludesRoads: false,
+        snapshot: .defaults, faintStreets: true, busyIncludesRoads: false,
         snapAhead_m: 50, speedSmoothing_s: 3, standingSpeed_mps: 0.3,
         altExtraMinutesMin: 2, altExtraMinutesMax: 4, abLengthTolerance_pct: 10,
         overlayArm_m: 60, areaNear_m: 30

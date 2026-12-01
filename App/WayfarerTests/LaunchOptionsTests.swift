@@ -23,6 +23,15 @@ struct LaunchOptionsTests {
         #expect(bad.problems.count == 2)
     }
 
+    @Test func parsesTheRenderer() {
+        #expect(LaunchOptions.parse(["-WFRenderer", "plain"]).renderer == .plain)
+        #expect(LaunchOptions.parse(["-WFRenderer", "mapbox", "-WFRenderImages"]).renderer == .mapbox)
+        #expect(LaunchOptions.parse(["-WFRenderImages"]).renderImages)
+        let bad = LaunchOptions.parse(["-WFRenderer", "flyover"])
+        #expect(bad.renderer == nil)
+        #expect(bad.problems.count == 1)
+    }
+
     @Test func ignoresBadValues() {
         let o = LaunchOptions.parse(["-WFPasscode", "12345", "-WFAutoSim", "A-out", "3", "-WFInstallPack"])
         #expect(o.passcode == nil)

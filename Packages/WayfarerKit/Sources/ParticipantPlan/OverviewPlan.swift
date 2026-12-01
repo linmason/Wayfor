@@ -40,11 +40,13 @@ public struct Bubble: Sendable, Equatable, Identifiable {
 
 /// The overview's bubbles and camera (spec §4.1).
 public enum OverviewPlan {
-    /// Bubble diameters by order: the next decision point, the two after it, then the rest.
+    /// Bubble diameters by order: the next decision point, the two after it, then the fourth.
     public static let sizes: [Double] = [132, 84, 84]
     public static let smallSize: Double = 64
-    /// Only the next four turns show their junction image; later ones are solid until they move up.
+    /// Only the next four turns show their junction image. Later ones are small solid circles with
+    /// the turn arrow inside, until they move up.
     public static let imageCount = 4
+    public static let solidSize: Double = 36
     public static let alternativeSize: Double = 84
     public static let placeSize: Double = 30
 
@@ -65,7 +67,7 @@ public enum OverviewPlan {
             let m = minutes(to: item.along, state: state, settings: settings)
             result.append(Bubble(
                 id: item.point.name, kind: .decision(item.point.turn), coordinate: item.point.coordinate,
-                diameter: i < sizes.count ? sizes[i] : smallSize,
+                diameter: i < sizes.count ? sizes[i] : i < imageCount ? smallSize : solidSize,
                 imageKey: i < imageCount ? "\(leg.key)-\(item.point.name)" : nil, minutes: m,
                 accessibilityLabel: "\(Words.turn(item.point.turn)) in \(Words.minutes(m))"))
         }

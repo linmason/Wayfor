@@ -156,7 +156,8 @@ final class MapboxOfflineSpike {
     }
 
     func setFaintStreets(_ visible: Bool) {
-        try? mapView?.mapboxMap.setLayerProperty(for: "streets-faint", property: "visibility", value: visible ? "visible" : "none")
+        guard let map = mapView?.mapboxMap else { return }
+        BaseMapPreparer.showStreets(visible, on: map)
     }
 
     // MARK: Steps
@@ -340,7 +341,7 @@ struct MapboxContainerView: UIViewRepresentable {
 struct MapboxOfflineSpikeView: View {
     let spike: MapboxOfflineSpike
     @Environment(AppModel.self) private var model
-    @State private var faintStreets = false
+    @State private var faintStreets = true
 
     var body: some View {
         // The map sits outside the Form so it never leaves the window when the list scrolls.
@@ -366,7 +367,7 @@ struct MapboxOfflineSpikeView: View {
                 }
                 Text(spike.status).font(.callout).foregroundStyle(.secondary)
                     .accessibilityIdentifier("mapbox.status")
-                Toggle("Faint streets", isOn: $faintStreets)
+                Toggle("Streets", isOn: $faintStreets)
                     .onChange(of: faintStreets) { _, on in spike.setFaintStreets(on) }
                 Button("Remove the tile region", role: .destructive) {
                     Task { await spike.removeRegion() }

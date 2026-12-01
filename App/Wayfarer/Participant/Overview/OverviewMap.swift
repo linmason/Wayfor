@@ -94,6 +94,7 @@ struct OverviewMapView: UIViewRepresentable {
             if !styleReady, view.mapboxMap?.isStyleLoaded == true { styleReady = true }
             guard styleReady, let nav = model.nav, view.bounds.width > 0, let map = view.mapboxMap else { return }
             let force = force || framed < 0
+            if force { BaseMapPreparer.showStreets(model.settings.faintStreets, on: map) }
             // Lines: the path being followed, and alternatives still ahead.
             let key = "\(nav.activePath)|\(nav.alternativeMinutes.keys.sorted())"
             if force || key != drawnPath {

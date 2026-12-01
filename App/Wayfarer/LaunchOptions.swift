@@ -8,7 +8,9 @@ import Foundation
 /// - `-WFSimLine <line>`: the auto-sim walker takes this line instead of `main`, e.g. `alt-park` (AT4).
 /// - `-WFSimLeave <dp> <metres>`: the auto-sim walker leaves the route at that decision point (AT5).
 /// - `-WFRunSpike <check>`: opens Diagnostics and runs one spike check, e.g. `-WFRunSpike flyover`.
-/// - `-WFRenderer plain`: renders junction images on the plain backdrop, without MapKit (fast; for tests).
+/// - `-WFRenderer plain|mapbox`: renders junction images on the plain backdrop (fast; for tests) or
+///   on the Mapbox base map, without trying MapKit first.
+/// - `-WFRenderImages`: renders the active pack's junction images at launch.
 /// - `-WFAcceptPlainImages`: lets images without imagery be ticked in the preview (for Simulator tests).
 /// - `-WFUITestGate`: the leg panel's corner also opens with one finger, since UI tests can't use two.
 /// - `-WFUITestLog`: shows the last `view` events on screen, so UI tests can read them (AT17).
@@ -16,6 +18,10 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     nonisolated struct AutoSim: Equatable, Sendable {
         var routeLeg: String
         var speed: Double
+    }
+
+    nonisolated enum Renderer: String, Equatable, Sendable {
+        case plain, mapbox
     }
 
     nonisolated struct SimLeave: Equatable, Sendable {
@@ -29,7 +35,9 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     var simLine: String?
     var simLeave: SimLeave?
     var runSpike: String?
-    var plainRenderer = false
+    /// A junction renderer in place of MapKit's.
+    var renderer: Renderer?
+    var renderImages = false
     var acceptPlainImages = false
     var uiTestGate = false
     var uiTestLog = false
@@ -85,12 +93,14 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
                     options.problems.append("-WFSimLeave needs a decision point number and metres")
                 }
             case "-WFRenderer":
-                if value(at: i + 1) == "plain" {
-                    options.plainRenderer = true
+                if let renderer = value(at: i + 1).flatMap(Renderer.init(rawValue:)) {
+                    options.renderer = renderer
                     i += 1
                 } else {
-                    options.problems.append("-WFRenderer takes plain")
+                    options.problems.append("-WFRenderer takes plain or mapbox")
                 }
+            case "-WFRenderImages":
+                options.renderImages = true
             case "-WFAcceptPlainImages":
                 options.acceptPlainImages = true
             case "-WFUITestGate":

@@ -66,8 +66,8 @@ The participant sees only the four views from the canvas (screens 1–4) for the
 Opens at leg start and is the default view.
 
 - V1.1 A Mapbox camera pitched at about 50°, facing from the walker towards the destination, framed so the walker, destination and every alternative fit with a 24 pt margin. It reframes when a decision point is passed or the route switches, not continuously, so the picture holds still between glances.
-- V1.2 The built-in base map (Section 6.2) shows only parks, water and busy areas as tints, with no labels, POIs or buildings. Above it: the route in blue, alternatives in dashed light blue, bubbles and the walker's dot with a heading cone.
-- V1.3 Bubble sizes by order: next decision point 132 pt, the next two 84 pt, later ones and the destination 64 pt. Only the next four turns show their junction image; turns beyond them are solid-colour bubbles until earlier turns are passed. Each has a minutes pill; alternative bubbles show extra minutes ("+3 min").
+- V1.2 The built-in base map (Section 6.2) shows parks, water and busy areas as tints and the streets as white lines, so the walker can orient by their edges (canvas screen 1), with no labels, POIs or buildings. Above it: the route in blue, alternatives in dashed light blue, bubbles and the walker's dot with a heading cone.
+- V1.3 Bubble sizes by order: next decision point 132 pt, the next two 84 pt, the fourth and the destination 64 pt. Only the next four turns show their junction image; turns beyond them are small solid blue circles (36 pt) with the turn arrow inside, until earlier turns are passed. Each has a minutes pill above it, with the turn arrow on the image bubbles; alternative bubbles show extra minutes ("+3 min").
 - V1.4 Top bar: minutes left and arrival time. Right column: north indicator (tap to reframe) and the compass-mode button below it. The canvas's End route button is hidden in the study build; only the researcher ends a leg (Section 8).
 - V1.5 Tapping any bubble opens the next turns (Section 4.2).
 
@@ -166,7 +166,7 @@ One Mapbox style, built for glances on the classic Mapbox Streets v8 tileset. Ma
 | Park, green | `landuse` park, grass, wood, pitch | Tinted fill | Arc by bearing |
 | Water, blue | `water` | Tinted fill | Arc by bearing |
 | Busy, light orange | `landuse` commercial\_area | Tinted fill | Arc by bearing |
-| Streets and paths | `road`, including path and pedestrian | Hidden by default; a faint-street setting to try in the pilot | Not needed: the inner ring shows the junction in 3D |
+| Streets | `road`: major roads (motorway to tertiary) wider, streets and pedestrian streets thinner; paths, service roads and steps hidden | White lines, shown by default (`faintStreets` can hide them in the pilot) | Not needed: the inner ring shows the junction in 3D |
 | Labels, POIs, buildings, transit | — | Hidden | Hidden |
 
 - B1 The route and alternatives are line layers above the base map, drawn from the site pack's GPX.

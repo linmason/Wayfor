@@ -122,7 +122,8 @@ struct BubbleView: View {
     @ViewBuilder private var pill: some View {
         switch bubble.kind {
         case .decision(let turn):
-            MinutesPill(minutes: bubble.minutes, turn: bubble.diameter >= 132 ? turn : nil)
+            // Every turn shows its direction: in the pill, or inside a solid bubble.
+            MinutesPill(minutes: bubble.minutes, turn: bubble.imageKey == nil ? nil : turn)
         case .alternative(_, let extra):
             MinutesPill(minutes: nil, extra: extra)
         case .destination:
@@ -135,6 +136,16 @@ struct BubbleView: View {
     @ViewBuilder private var face: some View {
         let d = bubble.diameter
         switch bubble.kind {
+        case .decision(let turn) where bubble.imageKey == nil:
+            // Turns beyond the next four (V1.3): a small blue circle with the turn arrow, as well
+            // as colour (V0.2).
+            Image(systemName: turnSymbol(turn))
+                .font(.system(size: d * 0.45, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: d, height: d)
+                .background(Circle().fill(Palette.route))
+                .overlay(Circle().stroke(.white, lineWidth: 2))
+                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
         case .decision:
             KeyedJunctionImage(key: bubble.imageKey, variant: .bubble, sha: sha)
                 .frame(width: d, height: d)

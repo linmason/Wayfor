@@ -2,7 +2,7 @@
   "version": 8,
   "name": "Wayfarer base",
   "metadata": {
-    "wayfarer:note": "Spec §6.2: parks, water and busy areas as tints on Mapbox Streets v8. No labels, POIs, buildings or transit, so the style needs no glyphs or sprite. Streets are hidden unless the faintStreets setting turns them on."
+    "wayfarer:note": "Spec §6.2: parks, water and busy areas as tints on Mapbox Streets v8, with the street network as white lines so the walker can orient by the streets' edges (canvas screen 1). No labels, POIs, buildings or transit, so the style needs no glyphs or sprite. The faintStreets setting (default on) can hide the streets."
   },
   "sources": {
     "streets": {
@@ -14,7 +14,7 @@
     {
       "id": "background",
       "type": "background",
-      "paint": { "background-color": "#F1EEE8" }
+      "paint": { "background-color": "#E7E6E2" }
     },
     {
       "id": "busy",
@@ -40,15 +40,22 @@
       "paint": { "fill-color": "#B4D4EE" }
     },
     {
-      "id": "streets-faint",
+      "id": "streets-minor",
       "type": "line",
       "source": "streets",
       "source-layer": "road",
-      "layout": { "visibility": "none", "line-cap": "round", "line-join": "round" },
-      "paint": {
-        "line-color": "#FFFFFF",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.5, 17, 3]
-      }
+      "filter": ["all", ["==", ["geometry-type"], "LineString"], ["match", ["get", "class"], ["street", "street_limited", "pedestrian"], true, false]],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "#FFFFFF", "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 13, 0.8, 14, 2, 16, 6, 18, 16] }
+    },
+    {
+      "id": "streets-major",
+      "type": "line",
+      "source": "streets",
+      "source-layer": "road",
+      "filter": ["all", ["==", ["geometry-type"], "LineString"], ["match", ["get", "class"], ["motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link"], true, false]],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "#FFFFFF", "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 12, 1.5, 14, 4, 16, 10, 18, 26] }
     }
   ]
 }

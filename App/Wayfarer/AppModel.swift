@@ -59,8 +59,10 @@ final class AppModel {
                 logger.error("-WFPasscode could not be stored: \(String(describing: error), privacy: .public)")
             }
         }
-        if launch.plainRenderer {
-            study.images.renderer = PlainBackdropRenderer(reason: "-WFRenderer plain")
+        switch launch.renderer {
+        case .plain: study.images.renderer = PlainBackdropRenderer(reason: "-WFRenderer plain")
+        case .mapbox: study.images.renderer = MapboxBackdropRenderer(reason: "-WFRenderer mapbox")
+        case nil: break
         }
         if let pack = launch.installPack {
             do {
@@ -69,6 +71,9 @@ final class AppModel {
             } catch {
                 logger.error("-WFInstallPack \(pack, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
+        }
+        if launch.renderImages, let item = study.packs.active {
+            Task { await study.images.render(item) }
         }
         if let sim = launch.autoSim {
             let faults = launch.simLeave.map { [SimulationPlan.Fault.leave(decisionPoint: $0.decisionPoint, distance_m: $0.distance_m)] }

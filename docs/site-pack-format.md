@@ -104,7 +104,7 @@ All `<trkseg>`s of a track are joined in order.
     "savedPlaceAttach_m": 40,
     "offlineMargin_m": 300,
     "snapshot": { "distance_m": 180, "pitch_deg": 55, "size_px": 600 },
-    "faintStreets": false,
+    "faintStreets": true,
     "busyIncludesRoads": false,
     "snapAhead_m": 50,
     "speedSmoothing_s": 3,

@@ -21,6 +21,14 @@ final class BaseMapPreparer {
 
     static let zoomRange: ClosedRange<UInt8> = 10 ... 16
     static var styleURL: URL? { Bundle.main.url(forResource: "wayfarer-base", withExtension: "json") }
+    /// The bundled style's street layers, which the `faintStreets` setting shows or hides.
+    static let streetLayerIDs = ["streets-minor", "streets-major"]
+
+    static func showStreets(_ visible: Bool, on map: MapboxMap) {
+        for id in streetLayerIDs {
+            try? map.setLayerProperty(for: id, property: "visibility", value: visible ? "visible" : "none")
+        }
+    }
 
     var isRunning: Bool { progress != nil }
 
