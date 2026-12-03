@@ -16,6 +16,9 @@ nonisolated struct CompassGeometry {
     var outerRadius: CGFloat { innerRadius + bandWidth }
     var walkerRadius: CGFloat { size.width * 0.30 }
 
+    /// Where the sheet reaches lowest, at the screen's sides: its picture fills down to here.
+    var sheetBottom: CGFloat { sheetEdge(x: 0, flatten: 0) }
+
     /// The sheet's lower edge at x: the top of the outer ring, straightening as `flatten` goes to 1.
     func sheetEdge(x: CGFloat, flatten: CGFloat) -> CGFloat {
         let dx = x - center.x
@@ -51,6 +54,8 @@ struct CompassView: View {
                 WalkerDisc(model: model, geometry: g, heading: heading, shrink: ringToStrip ? flatten : 0)
                 // The preview's pill sits under the top bar (canvas screen 3).
                 PreviewSheet(model: model, geometry: g, flatten: flatten, pillTop: geo.safeAreaInsets.top + 8 + 44 + 12)
+                    // While pulled towards the next turns, the morph layer draws the preview instead.
+                    .opacity(flatten > 0 ? 0 : 1)
                 // The chrome is laid out in the same full-screen space, padded by the safe area by
                 // hand: overlays on this layer would start at the safe area and run off the bottom.
                 VStack(spacing: 0) {
@@ -88,7 +93,7 @@ struct CompassView: View {
 
     private var ringToStrip: Bool {
         guard let nav = model.nav else { return false }
-        return CompassPlan.nextIsInsideRing(leg: model.leg, state: nav, settings: model.settings)
+        return CompassPlan.nextIsInsideRing(leg: model.leg, state: nav, settings: model.settings, walker: model.walker)
     }
 }
 
@@ -101,7 +106,7 @@ struct InnerRing: View {
 
     var body: some View {
         let nav = model.nav
-        let walker = nav.map { OverviewPlan.walkerPosition(leg: model.leg, state: $0) } ?? model.leg.main.start ?? model.leg.destination
+        let walker = model.walker ?? nav.map { OverviewPlan.walkerPosition(leg: model.leg, state: $0) } ?? model.leg.main.start ?? model.leg.destination
         // The map's centre is the walker, so it must sit on the ring's centre: the map is twice as
         // tall as the ring centre is low, and runs off the bottom of the screen.
         let mapHeight = geometry.center.y * 2
@@ -140,9 +145,9 @@ struct OuterRing: View {
     var body: some View {
         let g = geometry
         let nav = model.nav
-        let walker = nav.map { OverviewPlan.walkerPosition(leg: model.leg, state: $0) }
+        let walker = model.walker ?? nav.map { OverviewPlan.walkerPosition(leg: model.leg, state: $0) }
         let arcs = (model.areas.flatMap { a in walker.map { CompassPlan.arcs(areas: a, walker: $0, range: model.settings.compassArcRange_m) } }) ?? []
-        let icons = nav.map { CompassPlan.icons(leg: model.leg, state: $0, settings: model.settings) } ?? []
+        let icons = nav.map { CompassPlan.icons(leg: model.leg, state: $0, settings: model.settings, walker: walker) } ?? []
         ZStack {
             Circle().stroke(.white, lineWidth: g.bandWidth)
                 .frame(width: g.bandRadius * 2, height: g.bandRadius * 2).position(g.center)
@@ -246,11 +251,12 @@ struct PreviewSheet: View {
 
     var body: some View {
         let g = geometry
-        let preview = model.nav.flatMap { CompassPlan.previewTurn(leg: model.leg, state: $0, settings: model.settings) }
+        let preview = model.nav.flatMap { CompassPlan.previewTurn(leg: model.leg, state: $0, settings: model.settings, walker: model.walker) }
         let shape = SheetShape(geometry: g, flatten: flatten)
         ZStack(alignment: .topLeading) {
+            // The turn's strip framed to the sheet, so its junction and route show above the ring.
             KeyedJunctionImage(key: preview.map { "\(model.leg.key)-\($0.point.name)" }, variant: .strip, sha: model.runner.packSHA)
-                .frame(width: g.size.width, height: g.size.height)
+                .frame(width: g.size.width, height: g.sheetBottom)
                 .clipShape(shape)
             // Frosted glass along the edge, and the grab bar.
             Rectangle().fill(.ultraThinMaterial)

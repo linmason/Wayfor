@@ -190,3 +190,39 @@ struct AcceptanceScenarioTests {
         }
     }
 }
+
+/// On the route the engine's position stays with the walker through GPS noise, including where a
+/// route doubles back close to itself (route B's hairpin near its end). Found on a simulated walk
+/// in the app (Phase 4).
+struct SnapContinuityTests {
+    let settings = Oslo.pack.settings
+
+    @Test(arguments: SitePack.legKeys)
+    func theEngineStaysWithTheWalker(legKey: String) throws {
+        let leg = try #require(Oslo.pack.legs[legKey])
+        var worst = (error: 0.0, seed: UInt64(0), ms: Int64(0))
+        var longest = (fixes: 0, seed: UInt64(0), ms: Int64(0))
+        var strays = 0, total = 0
+        for seed in 1 ... 10 as ClosedRange<UInt64> {
+            var drive = Drive(leg: leg, settings: settings)
+            drive.run(Replay.run(ReplayScript(path: leg.main, speed_mps: settings.walkingSpeed_mps, noiseSD_m: 5, seed: seed)))
+            var run = 0
+            for (ms, state) in drive.states where state.phase == .onRoute && state.activePath == "main" {
+                let truth = min(Double(ms) / 1000 * settings.walkingSpeed_mps, leg.main.length)
+                let error = abs(state.along_m - truth)
+                if error > worst.error { worst = (error, seed, ms) }
+                total += 1
+                if error > 15 { strays += 1 }
+                run = error > 15 ? run + 1 : 0
+                if run > longest.fixes { longest = (run, seed, ms) }
+            }
+        }
+        // One noisy fix can sit 15–20 m along from the truth, and on route B's zigzag a fix can
+        // land squarely on the stretch alongside. The old nearest-point snapping reached 63 m off,
+        // with 3% of B's fixes more than 15 m off and strays lasting 11 fixes.
+        let share = Double(strays) / Double(max(total, 1))
+        #expect(worst.error < 40, "\(legKey): \(Int(worst.error)) m off with seed \(worst.seed) at \(worst.ms / 1000) s")
+        #expect(share < 0.015, "\(legKey): \(strays) of \(total) fixes more than 15 m off")
+        #expect(longest.fixes < 9, "\(legKey): more than 15 m off for \(longest.fixes) fixes in a row (seed \(longest.seed))")
+    }
+}

@@ -137,7 +137,7 @@ final class JunctionImageStore {
 
     /// Tries the renderer. With no imagery, the junction is drawn on the site's base map, so it
     /// still shows its streets; if even that fails, on the plain backdrop, so the overlay can be checked.
-    private func base(_ spec: JunctionImageSpec, size: CGSize) async throws -> RenderedBase {
+    func base(_ spec: JunctionImageSpec, size: CGSize) async throws -> RenderedBase {
         var reason: String
         do {
             return try await renderer.base(for: spec, size: size)

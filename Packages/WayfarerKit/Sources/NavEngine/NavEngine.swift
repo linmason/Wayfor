@@ -181,7 +181,11 @@ public struct NavEngine: Sendable {
             let gap_s = Double(fix.ms - track.updated_ms) / 1000
             let ahead = settings.snapAhead_m + max(gap_s, 0) * settings.walkingSpeed_mps
             let window = max(track.along - settings.backtrackMax_m, 0) ... track.along + ahead
-            if let p = path.project(position, within: window) {
+            // Where the walker should be by now, at their pace: a fix is snapped near there in
+            // preference to a nearer point much further along (a route doubling back, Phase 4).
+            let pace = (state.speed_mps ?? 0) >= settings.standingSpeed_mps ? state.speed_mps! : settings.walkingSpeed_mps
+            let expected = track.along + max(gap_s, 0) * pace
+            if let p = path.project(position, within: window, expecting: expected, weight: settings.snapContinuity) {
                 track.near = p.distance
                 if p.distance <= settings.snap_m {
                     track.along = p.along

@@ -250,3 +250,131 @@ struct PillPlacementTests {
         #expect(box.inside(screen))
     }
 }
+
+/// The walker's dot holds still on the route through GPS jitter (Mason, 2 Dec).
+struct WalkerDotTests {
+    @Test(arguments: ["A-out", "B-out"])
+    func onTheRouteTheDotStaysOnItAndNeverStepsBack(legKey: String) throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let leg = try #require(oslo.legs[legKey])
+        let s = oslo.settings
+        var engine = NavEngine(leg: leg, settings: s)
+        var dot = WalkerDot()
+        var lastAlong = -1.0
+        var worst = 0.0
+        for step in Replay.run(ReplayScript(path: leg.main, speed_mps: s.walkingSpeed_mps, noiseSD_m: 5, seed: 4)) {
+            guard let fix = step.fix else { continue }
+            _ = engine.handle(fix)
+            dot.update(leg: leg, state: engine.state, settings: s)
+            // Where the walker really is: the replay walks at a steady pace. Measured near there,
+            // since a route can pass close to itself.
+            let truth = min(Double(step.ms) / 1000 * s.walkingSpeed_mps, leg.main.length)
+            guard engine.state.phase == .onRoute, let p = dot.position,
+                  let along = leg.main.project(p, within: max(truth - 40, 0) ... truth + 40)?.along else { continue }
+            #expect(leg.main.distance(to: p) < 0.5, "on the route at \(step.ms) ms")
+            #expect(along >= lastAlong - 0.01, "never back: \(lastAlong) → \(along) at \(step.ms) ms")
+            lastAlong = along
+            worst = max(worst, abs(along - truth))
+        }
+        #expect(worst < 12, "\(legKey): at most \(Int(worst)) m from the walker")
+    }
+
+    @Test func offTheRouteItShowsWhereTheWalkerIs() throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let leg = try #require(oslo.legs["A-out"])
+        let plan = SimulationPlan(noiseSD_m: 0, faults: [.leave(decisionPoint: 4, distance_m: 25)])
+        let script = try #require(plan.script(for: leg, settings: oslo.settings, startDate: Date()))
+        var engine = NavEngine(leg: leg, settings: oslo.settings)
+        var dot = WalkerDot()
+        var farthest = 0.0
+        for step in Replay.run(script) {
+            guard let fix = step.fix else { continue }
+            _ = engine.handle(fix)
+            dot.update(leg: leg, state: engine.state, settings: oslo.settings)
+            if engine.state.phase == .offRoute, let p = dot.position { farthest = max(farthest, leg.main.distance(to: p)) }
+        }
+        #expect(farthest > 12, "the detour shows: \(Int(farthest)) m off")
+    }
+}
+
+/// Overlapping runs of turns become one capsule-shaped magnifier with one zoom (Mason, 3 Dec).
+struct CapsulePlanTests {
+    typealias P = CapsulePlan.Point
+    typealias M = CapsulePlan.Member
+
+    @Test func onlyTouchingTurnsGroup() {
+        let members = [M(id: "DP1", point: P(x: 200, y: 600), diameter: 132), M(id: "DP2", point: P(x: 210, y: 500), diameter: 84),
+                       M(id: "DP3", point: P(x: 300, y: 200), diameter: 84), M(id: "DP4", point: P(x: 310, y: 150), diameter: 84)]
+        let groups = CapsulePlan.groups(members, ring: 4.5).map { $0.map(\.id) }
+        #expect(groups == [["DP1", "DP2"], ["DP3", "DP4"]])
+    }
+
+    @Test func oneZoomSpreadsTheTurnsAroundTheCentre() throws {
+        let group = [M(id: "DP1", point: P(x: 200, y: 600), diameter: 132), M(id: "DP2", point: P(x: 200, y: 560), diameter: 84)]
+        // The map shows 0.5 pt per metre; a bubble shows 66 m across, so the first turn's zoom is 4×.
+        let capsule = try #require(CapsulePlan.capsule(group, mapScale: { _ in 0.5 }, span_m: 66, maxLength: 1000))
+        #expect(abs(capsule.magnification - 132.0 / 66 / 0.5) < 1e-9)
+        #expect(capsule.centre == P(x: 200, y: 580))
+        // 20 pt either side of the centre on the map, 80 pt in the capsule.
+        #expect(capsule.positions["DP1"] == P(x: 200, y: 660))
+        #expect(capsule.positions["DP2"] == P(x: 200, y: 500))
+        #expect(capsule.radius == 66)
+    }
+
+    @Test func aLongRunZoomsLessToStayShort() throws {
+        let group = [M(id: "DP1", point: P(x: 100, y: 400), diameter: 132), M(id: "DP2", point: P(x: 200, y: 400), diameter: 84)]
+        let capsule = try #require(CapsulePlan.capsule(group, mapScale: { _ in 0.5 }, span_m: 66, maxLength: 330))
+        #expect(abs(capsule.start.distance(to: capsule.end) + 2 * capsule.radius - 330) < 1e-6)
+        let wide = try #require(CapsulePlan.capsule(group, mapScale: { _ in 0.5 }, span_m: 66, maxLength: 100))
+        #expect(wide.magnification == 1, "never less than the map's own zoom")
+    }
+
+    @Test func aPictureServesTheSameCapsuleFromNearlyTheSameCamera() throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let leg = try #require(oslo.legs["A-out"])
+        let s = state(on: leg, settings: oslo.settings, upTo: 10)
+        let group = [M(id: "DP1", point: P(x: 200, y: 600), diameter: 132), M(id: "DP2", point: P(x: 200, y: 560), diameter: 84)]
+        let capsule = try #require(CapsulePlan.capsule(group, mapScale: { _ in 0.5 }, span_m: 66, maxLength: 400))
+        let stage = OverviewPlan.stage(leg: leg, state: s)
+        let centre = leg.decisionPoints[0].coordinate
+        let a = CapsulePlan.render(capsule, leg: leg, state: s, centre: centre, mapScale: 0.5, stage: stage, settings: oslo.settings)
+        let b = CapsulePlan.render(capsule, leg: leg, state: s, centre: LatLon(lat: centre.lat + 1e-7, lon: centre.lon), mapScale: 0.5,
+                                   stage: stage, settings: oslo.settings)
+        #expect(a.key == b.key, "the same capsule")
+        #expect(a.reusable(for: b), "a centimetre's difference is the same picture")
+        var nearby = a
+        nearby.centre = Geo.destination(from: centre, bearing: 45, distance: 4)
+        nearby.scale = a.scale * 1.08
+        #expect(a.reusable(for: nearby), "the walker a few steps on frames it nearly the same")
+        var zoomed = a
+        zoomed.scale = a.scale * 1.3
+        #expect(!a.reusable(for: zoomed), "too blurry")
+        var moved = a
+        moved.centre = Geo.destination(from: centre, bearing: 45, distance: 120)
+        #expect(!a.reusable(for: moved), "no longer covers it")
+        let spec = try #require(CapsulePlan.imageSpec(a, leg: leg, settings: oslo.settings, pixelScale: 2))
+        #expect(spec.variants == [.bubble])
+        #expect(Polyline(spec.approach + spec.exit).length > 50, "the route across it")
+        #expect(abs(Geo.signedAngle(from: spec.heading, to: stage.bearing)) < 0.01)
+    }
+
+    @Test func theNextStageIsJustPastTheNextTurn() throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let leg = try #require(oslo.legs["A-out"])
+        let s = state(on: leg, settings: oslo.settings, upTo: 10)
+        let next = try #require(CapsulePlan.nextStage(leg: leg, state: s))
+        #expect(next.passed == s.passed + ["DP1"])
+        #expect(OverviewPlan.stage(leg: leg, state: next).anchorName == "DP1")
+        #expect(OverviewPlan.upcoming(leg: leg, state: next).first?.point.name == "DP2")
+        #expect(next.alternativeMinutes.isEmpty, "the park alternative leaves at DP1")
+
+        // Between reaching DP1 and passing it, DP1 has left the overview but the stage is the same.
+        let reaching = try #require(CapsulePlan.reachingNext(leg: leg, state: s))
+        #expect(reaching.passed == s.passed)
+        #expect(OverviewPlan.upcoming(leg: leg, state: reaching).first?.point.name == "DP2")
+        #expect(OverviewPlan.stage(leg: leg, state: reaching) == OverviewPlan.stage(leg: leg, state: s))
+        #expect(CapsulePlan.reachingNext(leg: leg, state: reaching) == nil, "already reached")
+        let after = try #require(CapsulePlan.nextStage(leg: leg, state: reaching))
+        #expect(after.passed == s.passed + ["DP1"], "it still looks ahead to DP1's pass")
+    }
+}

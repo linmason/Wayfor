@@ -97,6 +97,35 @@ public struct Polyline: Sendable, Equatable {
         return best
     }
 
+    /// Like `project(_:within:)`, but weighing nearness against continuity: the point that
+    /// minimises its distance from `p` plus `weight` × its distance along from `expected`. Where
+    /// the line doubles back close to itself, the nearest point to a noisy `p` can be on the far
+    /// side; this keeps to the stretch the walker is on. A `p` right on the line still lands where
+    /// it is, since moving along costs a full metre of distance per metre and continuity less.
+    public func project(_ p: LatLon, within range: ClosedRange<Double>? = nil, expecting expected: Double, weight: Double) -> Projection? {
+        guard weight > 0, points.count > 1 else { return project(p, within: range) }
+        let lo = max(range?.lowerBound ?? 0, 0), hi = min(range?.upperBound ?? length, length)
+        guard lo <= hi else { return nil }
+        func score(_ a: Double) -> Double { Geo.distance(p, point(at: a)) + weight * abs(a - expected) }
+        // Candidates: every metre, where `p` projects on each segment, and the expected point.
+        var candidates = Array(stride(from: lo, through: hi, by: 1.0)) + [hi, min(max(expected, lo), hi)]
+        for i in 0 ..< points.count - 1 where cumulative[i + 1] >= lo && cumulative[i] <= hi {
+            let t = min(max(Self.projectionParameter(p, onto: points[i], points[i + 1]), 0), 1)
+            candidates.append(min(max(cumulative[i] + t * (cumulative[i + 1] - cumulative[i]), lo), hi))
+        }
+        var best = candidates.min { score($0) < score($1) } ?? lo
+        // Refine between the neighbouring metres (golden section).
+        var a = max(best - 1, lo), b = min(best + 1, hi)
+        let g = (sqrt(5) - 1) / 2
+        for _ in 0 ..< 24 where b - a > 0.01 {
+            let c = b - g * (b - a), d = a + g * (b - a)
+            if score(c) < score(d) { b = d } else { a = c }
+        }
+        if score((a + b) / 2) < score(best) { best = (a + b) / 2 }
+        let q = point(at: best)
+        return Projection(along: best, distance: Geo.distance(p, q), point: q)
+    }
+
     /// Distance from `p` to the nearest point of the line.
     public func distance(to p: LatLon) -> Double {
         project(p)?.distance ?? .infinity

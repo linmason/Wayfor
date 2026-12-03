@@ -39,7 +39,8 @@ final class ParticipantUITests: XCTestCase {
 
     func testFlickUpReturnsToTheOverview() {
         openNextTurnsFromOverview()
-        drag(from: 0.80, to: 0.68, flick: true)
+        // 0.2 of the height: under ⅔ of the swipe, but long enough for XCUITest to reach flick speed.
+        drag(from: 0.80, to: 0.60, flick: true)
         expectView(.overview, log: ["overview>next_turns:tap", "next_turns>overview:swipe"])
     }
 
@@ -85,7 +86,8 @@ final class ParticipantUITests: XCTestCase {
 
     func testFlickDownOpensNextTurnsAndSwipeUpReturnsToCompass() {
         openCompass()
-        drag(from: 0.20, to: 0.34, flick: true)
+        // 0.18 of the height: under ⅔ of the pull, but long enough to reach flick speed.
+        drag(from: 0.20, to: 0.38, flick: true)
         expectView(.nextTurns, log: ["overview>compass:tap", "compass>next_turns:pull"])
         drag(from: 0.80, to: 0.36, flick: false)
         expectView(.compass, log: ["overview>compass:tap", "compass>next_turns:pull", "next_turns>compass:swipe"])

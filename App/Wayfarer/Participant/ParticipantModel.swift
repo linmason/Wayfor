@@ -34,6 +34,9 @@ final class ParticipantModel {
 
     // Heading (compass mode)
     private(set) var heading: Double?
+    /// Where the walker's dot is drawn: on the route and steady through GPS jitter (`WalkerDot`).
+    private(set) var walker: LatLon?
+    @ObservationIgnored private var dot = WalkerDot()
     var headingOverride: Double?
     @ObservationIgnored private var smoother: HeadingSmoother
     @ObservationIgnored private var gate = HeadingLogGate()
@@ -61,10 +64,14 @@ final class ParticipantModel {
 
     var leg: RouteLeg { runner.routeLeg }
     var nav: NavState? { runner.nav }
+    /// Seconds between fixes on screen: 1 s live, shorter on a sped-up simulated walk.
+    var fixInterval: Double { runner.isSimulated ? 1 / max(runner.speed, 1) : 1 }
 
     /// Called whenever the engine state changes: reframes on a pass or a route switch.
     func navChanged() {
         guard let nav else { return }
+        dot.update(leg: leg, state: nav, settings: settings)
+        if dot.position != walker { walker = dot.position }
         if nav.passed.count != lastPassCount || nav.activePath != lastPath {
             lastPassCount = nav.passed.count
             lastPath = nav.activePath

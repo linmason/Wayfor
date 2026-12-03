@@ -6,6 +6,7 @@ import SwiftUI
 
 /// The bird's-eye overview (spec §4.1, canvas screen 1).
 struct OverviewView: View {
+    @Environment(StudyModel.self) private var study
     let model: ParticipantModel
     @State private var projection = MapProjection()
     @State private var labels: [AreaLabels.Label] = []
@@ -16,22 +17,27 @@ struct OverviewView: View {
             let nav = model.nav
             let bubbles = nav.map { OverviewPlan.bubbles(leg: model.leg, state: $0, settings: model.settings) } ?? []
             ZStack(alignment: .top) {
-                OverviewMapView(model: model, projection: projection, padding: Self.mapPadding(safe: geo.safeAreaInsets))
+                OverviewMapView(model: model, projection: projection, capsules: study.capsules,
+                                padding: Self.mapPadding(safe: geo.safeAreaInsets))
                     .ignoresSafeArea()
 
                 // In the map's own coordinates (full screen): area type words (V0.2), bubbles, walker.
                 ZStack {
+                    // Runs of overlapping turns show as one capsule magnifier (Mason, 3 Dec).
+                    let lives = capsules(bubbles)
                     // Bubbles and their pills are placed first, so area words can step aside for them.
-                    let placed = place(bubbles, screen: CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
-                                                                height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom))
+                    let placed = place(bubbles, capsules: lives,
+                                       screen: CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+                                                      height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom))
                     // Area words stay clear of the top bar and of the attribution along the bottom.
                     let wordBand = (geo.safeAreaInsets.top + 8 + 44 + 16) ... (geo.size.height + geo.safeAreaInsets.top - 30)
                     ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
-                        if let p = projection.point(label.coordinate), wordBand.contains(p.y), clear(p, of: placed) {
+                        if let p = projection.point(label.coordinate), wordBand.contains(p.y), clear(p, of: placed, capsules: lives) {
                             Text(Words.areaWord(label.kind))
                                 .font(.subheadline.weight(.semibold).italic())
                                 .foregroundStyle(Palette.areaText(label.kind))
                                 .position(p)
+                                .allowsHitTesting(false)
                                 .accessibilityLabel("\(Words.areaWord(label.kind)) area")
                         }
                     }
@@ -39,27 +45,52 @@ struct OverviewView: View {
                     // every picture, then the pills, placed outside the fused shapes.
                     ZStack {
                         ForEach(placed.reversed()) { item in
-                            BubbleRing(bubble: item.bubble).position(item.point)
+                            if item.capsule == nil { BubbleRing(bubble: item.bubble).position(item.point) }
                         }
+                        ForEach(lives.indices, id: \.self) { i in CapsuleRing(live: lives[i]) }
                     }
                     .compositingGroup()
                     .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     ForEach(placed.reversed()) { item in
-                        BubbleView(bubble: item.bubble, sha: model.runner.packSHA, local: localView(at: item.bubble.coordinate, item.point))
-                            .position(item.point)
-                            .onTapGesture { open(item.bubble) }
-                            .onChange(of: projection.version, initial: true) { record(item.bubble, at: item.point) }
+                        if let i = item.capsule {
+                            // A capsule is drawn once, in its first turn's place.
+                            if lives[i].capsule.members.first == item.id {
+                                let members = placed.filter { $0.capsule == i }
+                                CapsuleFace(live: lives[i], projection: projection, bubbles: members.map(\.bubble), sha: model.runner.packSHA)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(members.map(\.bubble.accessibilityLabel).joined(separator: ", then "))
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityIdentifier("bubble.\(item.id)")
+                                    .onTapGesture { open(item.bubble) }
+                                    .onChange(of: projection.version, initial: true) {
+                                        for member in members { record(member.bubble, at: member.point) }
+                                    }
+                            }
+                        } else {
+                            BubbleView(bubble: item.bubble, sha: model.runner.packSHA, local: localView(at: item.bubble.coordinate))
+                                .position(item.point)
+                                .onTapGesture { open(item.bubble) }
+                                .onChange(of: projection.version, initial: true) { record(item.bubble, at: item.point) }
+                        }
                     }
                     ForEach(placed) { item in
                         if let box = item.pill {
-                            BubblePill(bubble: item.bubble).position(x: box.x, y: box.y)
+                            // A pill is its bubble's label: tapping it opens the next turns too, and
+                            // where a crowded group leaves it over another bubble, it doesn't swallow the tap.
+                            BubblePill(bubble: item.bubble)
+                                .contentShape(Capsule())
+                                .onTapGesture { open(item.bubble) }
+                                .position(x: box.x, y: box.y)
                         }
                     }
-                    if let nav, let walker = nav.lastFix, let p = projection.point(LatLon(lat: walker.lat, lon: walker.lon)) {
-                        WalkerPuck(course: walker.crs >= 0 ? walker.crs - projection.bearing : nil)
+                    // On the route and steady, gliding from one fix to the next (`WalkerDot`).
+                    if let fix = nav?.lastFix, let walker = model.walker, let p = projection.point(walker) {
+                        WalkerPuck(course: fix.crs >= 0 ? fix.crs - projection.bearing : nil)
                             .position(p)
+                            .animation(.linear(duration: model.fixInterval), value: model.walker)
+                            .allowsHitTesting(false)
                     }
                 }
                 .ignoresSafeArea()
@@ -111,21 +142,54 @@ struct OverviewView: View {
         model.begin(to: .nextTurns, via: .tap)
     }
 
-    /// Each bubble's place on screen and its pill's, clear of every bubble (`PillPlacement`).
-    private func place(_ bubbles: [Bubble], screen: CGSize) -> [PlacedBubble] {
-        let onScreen = bubbles.compactMap { b in projection.point(b.coordinate).map { (bubble: b, point: $0) } }
-        let discs = onScreen.map { PillPlacement.Disc(x: $0.point.x, y: $0.point.y, r: $0.bubble.diameter / 2 + BubbleRing.width) }
-        let boxes = PillPlacement.place(discs: discs, sizes: onScreen.map { BubblePill.size(for: $0.bubble) },
-                                        bounds: .init(x: screen.width / 2, y: screen.height / 2, width: screen.width, height: screen.height))
-        return zip(onScreen, boxes).map { PlacedBubble(bubble: $0.bubble, point: $0.point, pill: $1) }
+    /// The capsules planned at the last reframe whose turns are all still shown, laid out where
+    /// the map puts their turns now.
+    private func capsules(_ bubbles: [Bubble]) -> [LiveCapsule] {
+        var points: [String: CGPoint] = [:]
+        for bubble in bubbles where bubble.image != nil {
+            if case .decision = bubble.kind, let p = projection.point(bubble.coordinate) { points[bubble.id] = p }
+        }
+        return projection.capsules.compactMap { LiveCapsule($0, points: points) }
     }
 
-    /// Whether an area word at `p` is clear of every bubble and pill (a word is about 70 × 20 pt).
-    private func clear(_ p: CGPoint, of placed: [PlacedBubble]) -> Bool {
+    /// Each bubble's place on screen and its pill's, clear of every bubble and capsule
+    /// (`PillPlacement`). A capsule's turns sit where its zoom puts them.
+    private func place(_ bubbles: [Bubble], capsules: [LiveCapsule], screen: CGSize) -> [PlacedBubble] {
+        var inside: [String: Int] = [:]
+        for (i, live) in capsules.enumerated() { for id in live.capsule.members { inside[id] = i } }
+        let onScreen: [PlacedBubble] = bubbles.compactMap { b in
+            if let i = inside[b.id], let p = capsules[i].position(b.id) {
+                return PlacedBubble(bubble: b, point: p, capsule: i, radius: capsules[i].radius)
+            }
+            return projection.point(b.coordinate).map { PlacedBubble(bubble: b, point: $0, radius: b.diameter / 2) }
+        }
+        var discs = onScreen.map { PillPlacement.Disc(x: $0.point.x, y: $0.point.y, r: $0.radius + BubbleRing.width) }
+        var sizes = onScreen.map { BubblePill.size(for: $0.bubble) }
+        // The stretches between a capsule's turns keep pills off too.
+        for live in capsules {
+            for filler in CapsulePlan.discs(live.capsule) where filler.id == nil {
+                discs.append(PillPlacement.Disc(x: filler.disc.x, y: filler.disc.y, r: filler.disc.r + BubbleRing.width))
+                sizes.append(nil)
+            }
+        }
+        let boxes = PillPlacement.place(discs: discs, sizes: sizes,
+                                        bounds: .init(x: screen.width / 2, y: screen.height / 2, width: screen.width, height: screen.height))
+        return onScreen.enumerated().map { i, item in
+            var placed = item
+            placed.pill = boxes[i]
+            return placed
+        }
+    }
+
+    /// Whether an area word at `p` is clear of every bubble, capsule and pill (a word is about 70 × 20 pt).
+    private func clear(_ p: CGPoint, of placed: [PlacedBubble], capsules: [LiveCapsule]) -> Bool {
         let word = PillPlacement.Box(x: p.x, y: p.y, width: 70, height: 20)
+        let point = CapsulePlan.Point(x: p.x, y: p.y)
         return placed.allSatisfy { item in
-            hypot(item.point.x - p.x, item.point.y - p.y) > item.bubble.diameter / 2 + BubbleRing.width + 10
+            hypot(item.point.x - p.x, item.point.y - p.y) > item.radius + BubbleRing.width + 10
                 && !(item.pill.map { abs($0.x - word.x) < ($0.width + word.width) / 2 && abs($0.y - word.y) < ($0.height + word.height) / 2 } ?? false)
+        } && capsules.allSatisfy { live in
+            CapsulePlan.distance(point, toSegment: live.capsule.start, live.capsule.end) > live.radius + BubbleRing.width + 10
         }
     }
 
@@ -133,12 +197,12 @@ struct OverviewView: View {
     private func record(_ bubble: Bubble, at p: CGPoint) {
         let d = bubble.diameter
         model.bubbleFrames[bubble.id] = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
-        model.bubbleLooks[bubble.id] = bubble.image.map { BubbleLook(image: $0, local: localView(at: bubble.coordinate, p)) }
+        model.bubbleLooks[bubble.id] = bubble.image.map { BubbleLook(image: $0, local: localView(at: bubble.coordinate)) }
     }
 
     /// The map's view at a junction: where points 5 m east and north of it land on screen.
-    private func localView(at c: LatLon, _ p: CGPoint) -> LocalView? {
-        guard let e = projection.point(Geo.destination(from: c, bearing: 90, distance: 5)),
+    private func localView(at c: LatLon) -> LocalView? {
+        guard let p = projection.point(c), let e = projection.point(Geo.destination(from: c, bearing: 90, distance: 5)),
               let n = projection.point(Geo.destination(from: c, bearing: 0, distance: 5)) else { return nil }
         return LocalView(at: p, east: e, north: n)
     }
@@ -148,6 +212,10 @@ struct PlacedBubble: Identifiable {
     var bubble: Bubble
     var point: CGPoint
     var pill: PillPlacement.Box?
+    /// The capsule it sits in, if any (an index into the overview's capsules).
+    var capsule: Int?
+    /// How far its circle, or its capsule, reaches around `point`.
+    var radius: CGFloat
     var id: String { bubble.id }
 }
 

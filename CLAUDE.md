@@ -24,9 +24,9 @@ This is an iOS prototype for a paired-walk field study. It is compared against G
 
 - `project.yml`: XcodeGen spec. The `.xcodeproj` is generated and git-ignored; never hand-edit a `.pbxproj`.
 - `Config/Base.xcconfig`: bundle IDs, team and App Group. `Config/Secrets.xcconfig` is git-ignored and holds `MAPBOX_TOKEN = pk.…`.
-- `Packages/WayfarerKit`: pure Swift logic, in the modules GeoKit, SitePack, NavEngine, StudyLog, Replay, ControlLeg and ParticipantPlan (what the participant views show and where: bubbles, framing, strips, compass arcs, the drag rule). `TestSupport` holds the tests’ synthetic grid pack and finds the repo’s `SitePacks/`.
+- `Packages/WayfarerKit`: pure Swift logic, in the modules GeoKit, SitePack, NavEngine, StudyLog, Replay, ControlLeg and ParticipantPlan (what the participant views show and where: bubbles, capsules, framing, strips, compass arcs, the drag rule). `TestSupport` holds the tests’ synthetic grid pack and finds the repo’s `SitePacks/`.
 - `App/Wayfarer` (SwiftUI app), `App/WayfarerWidgets` (Live Activity), `App/Shared` (code built into both).
-- `App/Wayfarer/Study` (`StudyModel`, `PackStore`, `SessionExporter`), `Leg` (`LegRunner`, `LegScreen`), `Images` (`JunctionRenderer`, `MapboxBackdropRenderer`, `OverlayPainter`, cache), `BaseMap` (offline region, `areas.json`), `Researcher/{Packs,Session,Simulate}`.
+- `App/Wayfarer/Study` (`StudyModel`, `PackStore`, `SessionExporter`), `Leg` (`LegRunner`, `LegScreen`), `Images` (`JunctionRenderer`, `MapboxBackdropRenderer`, `OverlayPainter`, cache, `CapsuleStore`), `BaseMap` (offline region, `areas.json`), `Researcher/{Packs,Session,Simulate}`.
 - `App/Wayfarer/Participant`: `ParticipantShell` (the views, the drags and the morphs between them), `ParticipantModel`, and `Overview` (Mapbox), `NextTurns`, `Compass` (MapKit inner ring).
 - `App/Wayfarer/Researcher/Diagnostics`: the week-1 spike runners, one per check (#1–9). Results are recorded in `docs/spike-results.md`.
 - `App/Wayfarer/BaseMap/wayfarer-base.json`: the bundled Mapbox style (Streets v8, tints only).

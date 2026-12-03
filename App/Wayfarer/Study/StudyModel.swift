@@ -10,7 +10,9 @@ import StudyLog
 @Observable
 final class StudyModel {
     let packs: PackStore
-    let images = JunctionImageStore()
+    let images: JunctionImageStore
+    /// The overview's capsule magnifiers, rendered on demand and cached (`CapsuleStore`).
+    let capsules: CapsuleStore
     let baseMap = BaseMapPreparer()
     let sessions: SessionStore
 
@@ -23,6 +25,9 @@ final class StudyModel {
     private(set) var lastError: String?
 
     init(packs: PackStore = PackStore(), sessions: SessionStore = SessionStore(root: URL.documentsDirectory)) {
+        let images = JunctionImageStore()
+        self.images = images
+        capsules = CapsuleStore(images: images)
         self.packs = packs
         self.sessions = sessions
         session = sessions.all().first { !$0.isComplete }

@@ -35,6 +35,10 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     /// How far ahead of the last position (plus the walking distance since) a fix may snap.
     /// Keeps loops and routes that pass themselves from jumping ahead (Phase 2 addition).
     public var snapAhead_m: Double
+    /// Snapping weighs a fix's distance from the route against how far along it would move the
+    /// walker from where they should be: each metre of jump counts as this many metres of
+    /// distance. Keeps the walker on their side of a route that doubles back on itself (Phase 4).
+    public var snapContinuity: Double
     /// Time constant of the walking-speed average used to time cues (Phase 2 addition).
     public var speedSmoothing_s: Double
     /// Below this smoothed speed the walker counts as standing, and cue timing uses
@@ -54,6 +58,9 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     /// The overview camera's tilt (V1.1). Overview bubbles are rendered at it too, so they look at
     /// their junction from the same angle as the map around them (Phase 4).
     public var overviewPitch_deg: Double
+    /// The walker's dot follows the position smoothed over this many seconds, so GPS jitter
+    /// doesn't make it jump (Phase 4).
+    public var positionSmoothing_s: Double
 
     /// One vibration before a turning decision point: fires once, when time to the point is ≤ `s` or distance is ≤ `m`.
     public struct CueTrigger: Codable, Equatable, Sendable {
@@ -100,9 +107,9 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         exitLookahead_m: 20, compassRadius_m: 60, compassArcRange_m: 500,
         headingSmoothing_s: 0.3, savedPlaceAttach_m: 40, offlineMargin_m: 300,
         snapshot: .defaults, faintStreets: true, busyIncludesRoads: false,
-        snapAhead_m: 50, speedSmoothing_s: 3, standingSpeed_mps: 0.3,
+        snapAhead_m: 50, snapContinuity: 0.5, speedSmoothing_s: 3, standingSpeed_mps: 0.3,
         altExtraMinutesMin: 2, altExtraMinutesMax: 4, abLengthTolerance_pct: 10,
-        overlayArm_m: 250, areaNear_m: 30, overviewPitch_deg: 50
+        overlayArm_m: 250, areaNear_m: 30, overviewPitch_deg: 50, positionSmoothing_s: 2
     )
 
     public init(
@@ -114,9 +121,9 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         exitLookahead_m: Double, compassRadius_m: Double, compassArcRange_m: Double,
         headingSmoothing_s: Double, savedPlaceAttach_m: Double, offlineMargin_m: Double,
         snapshot: Snapshot, faintStreets: Bool, busyIncludesRoads: Bool,
-        snapAhead_m: Double, speedSmoothing_s: Double, standingSpeed_mps: Double,
+        snapAhead_m: Double, snapContinuity: Double, speedSmoothing_s: Double, standingSpeed_mps: Double,
         altExtraMinutesMin: Double, altExtraMinutesMax: Double, abLengthTolerance_pct: Double,
-        overlayArm_m: Double, areaNear_m: Double, overviewPitch_deg: Double
+        overlayArm_m: Double, areaNear_m: Double, overviewPitch_deg: Double, positionSmoothing_s: Double
     ) {
         self.snap_m = snap_m
         self.turn_m = turn_m
@@ -145,6 +152,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         self.faintStreets = faintStreets
         self.busyIncludesRoads = busyIncludesRoads
         self.snapAhead_m = snapAhead_m
+        self.snapContinuity = snapContinuity
         self.speedSmoothing_s = speedSmoothing_s
         self.standingSpeed_mps = standingSpeed_mps
         self.altExtraMinutesMin = altExtraMinutesMin
@@ -153,6 +161,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         self.overlayArm_m = overlayArm_m
         self.areaNear_m = areaNear_m
         self.overviewPitch_deg = overviewPitch_deg
+        self.positionSmoothing_s = positionSmoothing_s
     }
 
     public init(from decoder: any Decoder) throws {
@@ -188,6 +197,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         faintStreets = try value(.faintStreets, d.faintStreets)
         busyIncludesRoads = try value(.busyIncludesRoads, d.busyIncludesRoads)
         snapAhead_m = try value(.snapAhead_m, d.snapAhead_m)
+        snapContinuity = try value(.snapContinuity, d.snapContinuity)
         speedSmoothing_s = try value(.speedSmoothing_s, d.speedSmoothing_s)
         standingSpeed_mps = try value(.standingSpeed_mps, d.standingSpeed_mps)
         altExtraMinutesMin = try value(.altExtraMinutesMin, d.altExtraMinutesMin)
@@ -196,5 +206,6 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         overlayArm_m = try value(.overlayArm_m, d.overlayArm_m)
         areaNear_m = try value(.areaNear_m, d.areaNear_m)
         overviewPitch_deg = try value(.overviewPitch_deg, d.overviewPitch_deg)
+        positionSmoothing_s = try value(.positionSmoothing_s, d.positionSmoothing_s)
     }
 }

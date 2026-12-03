@@ -83,23 +83,23 @@ public enum CompassPlan {
     }
 
     /// The first turn outside the inner ring: what the preview sheet shows (V3.5).
-    public static func previewTurn(leg: RouteLeg, state: NavState, settings: SiteSettings) -> (point: DecisionPoint, along: Double, minutes: Int)? {
-        let walker = OverviewPlan.walkerPosition(leg: leg, state: state)
+    public static func previewTurn(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> (point: DecisionPoint, along: Double, minutes: Int)? {
+        let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)
         guard let item = OverviewPlan.upcoming(leg: leg, state: state)
             .first(where: { Geo.distance(walker, $0.point.coordinate) > settings.compassRadius_m }) else { return nil }
         return (item.point, item.along, OverviewPlan.minutes(to: item.along, state: state, settings: settings))
     }
 
     /// Whether the next decision point lies inside the inner ring (spec T3).
-    public static func nextIsInsideRing(leg: RouteLeg, state: NavState, settings: SiteSettings) -> Bool {
+    public static func nextIsInsideRing(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> Bool {
         guard let next = OverviewPlan.upcoming(leg: leg, state: state).first else { return false }
-        return Geo.distance(OverviewPlan.walkerPosition(leg: leg, state: state), next.point.coordinate) <= settings.compassRadius_m
+        return Geo.distance(walker ?? OverviewPlan.walkerPosition(leg: leg, state: state), next.point.coordinate) <= settings.compassRadius_m
     }
 
     /// Bearing at which the route ahead first leaves the inner ring.
-    public static func exitBearing(leg: RouteLeg, state: NavState, settings: SiteSettings) -> Double? {
+    public static func exitBearing(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> Double? {
         guard let path = leg.path(state.activePath) else { return nil }
-        let walker = OverviewPlan.walkerPosition(leg: leg, state: state)
+        let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)
         var along = state.along_m
         let step = max(settings.compassRadius_m / 20, 1)
         while along <= path.length {
@@ -111,8 +111,9 @@ public enum CompassPlan {
     }
 
     /// Icons on the ring: saved places and the destination within range, and the route's exit.
-    public static func icons(leg: RouteLeg, state: NavState, settings: SiteSettings) -> [RingIcon] {
-        let walker = OverviewPlan.walkerPosition(leg: leg, state: state)
+    /// `walker` is where the dot is drawn (`WalkerDot`); without it, the last fix.
+    public static func icons(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> [RingIcon] {
+        let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)
         var icons: [RingIcon] = []
         for alt in leg.alternatives {
             if let place = alt.place, Geo.distance(walker, place.coordinate) <= settings.compassArcRange_m {
@@ -122,8 +123,8 @@ public enum CompassPlan {
         if Geo.distance(walker, leg.destination) <= settings.compassArcRange_m {
             icons.append(RingIcon(kind: .destination, bearing: Geo.bearing(from: walker, to: leg.destination)))
         }
-        if let bearing = exitBearing(leg: leg, state: state, settings: settings) {
-            let turn = previewTurn(leg: leg, state: state, settings: settings)?.point.turn ?? .straight
+        if let bearing = exitBearing(leg: leg, state: state, settings: settings, walker: walker) {
+            let turn = previewTurn(leg: leg, state: state, settings: settings, walker: walker)?.point.turn ?? .straight
             icons.append(RingIcon(kind: .turn(turn), bearing: bearing))
         }
         return icons

@@ -111,21 +111,28 @@ enum OverlayPainter {
                     label("+\(arm.extraMinutes) min", at: at.point, unit: unit, color: navy, within: CGRect(origin: .zero, size: size))
                 }
             }
-            stroke(cg, onPicture(spec.approach, fromJunctionAtEnd: true), color: blue, width: unit * 3.4, dash: nil)
+            // Both casings before either blue, so neither half's casing notches the other where they meet.
+            let approach = onPicture(spec.approach, fromJunctionAtEnd: true)
             let exit = onPicture(spec.exit)
-            stroke(cg, exit, color: blue, width: unit * 3.4, dash: nil)
+            for line in [approach, exit] { stroke(cg, line, color: blue, width: unit * 3.4, dash: nil, part: .casing) }
+            for line in [approach, exit] { stroke(cg, line, color: blue, width: unit * 3.4, dash: nil, part: .line) }
             if let at = along(exit, fraction: 0.5) { chevron(cg, at: at.point, angle: at.angle, unit: unit) }
         }
     }
 
-    private static func stroke(_ cg: CGContext, _ points: [CGPoint], color: UIColor, width: CGFloat, dash: [CGFloat]?) {
+    private enum Part { case casing, line, both }
+
+    private static func stroke(_ cg: CGContext, _ points: [CGPoint], color: UIColor, width: CGFloat, dash: [CGFloat]?, part: Part = .both) {
         guard points.count >= 2 else { return }
         // A white casing keeps the line readable on busy imagery.
         cg.setLineDash(phase: 0, lengths: [])
-        cg.setStrokeColor(UIColor.white.withAlphaComponent(0.85).cgColor)
-        cg.setLineWidth(width * 1.6)
-        cg.addLines(between: points)
-        cg.strokePath()
+        if part != .line {
+            cg.setStrokeColor(UIColor.white.withAlphaComponent(0.85).cgColor)
+            cg.setLineWidth(width * 1.6)
+            cg.addLines(between: points)
+            cg.strokePath()
+        }
+        guard part != .casing else { return }
         cg.setStrokeColor(color.cgColor)
         cg.setLineWidth(width)
         cg.setLineDash(phase: 0, lengths: dash ?? [])

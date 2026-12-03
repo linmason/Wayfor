@@ -15,6 +15,8 @@ import os
 final class MapProjection {
     private(set) var version = 0
     private(set) var bearing: Double = 0
+    /// The capsules planned at the last reframe, for the camera it eases to (`CapsuleLayout`).
+    private(set) var capsules: [CapsuleLayout.Planned] = []
     @ObservationIgnored weak var map: MapboxMap?
 
     func point(_ c: LatLon) -> CGPoint? {
@@ -28,6 +30,10 @@ final class MapProjection {
         self.bearing = bearing
         version += 1
     }
+
+    func planned(_ capsules: [CapsuleLayout.Planned]) {
+        if capsules != self.capsules { self.capsules = capsules }
+    }
 }
 
 /// The overview's Mapbox map (spec V1.1–V1.2): the bundled base style, the route in blue and the
@@ -35,13 +41,14 @@ final class MapProjection {
 struct OverviewMapView: UIViewRepresentable {
     let model: ParticipantModel
     let projection: MapProjection
+    let capsules: CapsuleStore
     /// Space the bubbles need around the framed points (V1.1: 24 pt margin plus bubble radius).
     let padding: UIEdgeInsets
 
     static let routeColor = UIColor(red: 0.17, green: 0.44, blue: 0.90, alpha: 1)
     static let altColor = UIColor(red: 0.56, green: 0.77, blue: 1.0, alpha: 1)
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(projection: projection, capsules: capsules) }
 
     func makeUIView(context: Context) -> MapView {
         let json = BaseMapPreparer.styleURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
@@ -88,6 +95,16 @@ struct OverviewMapView: UIViewRepresentable {
         var styleReady = false
         private var framed = -1
         private var drawnPath = ""
+        /// The camera the map is at or easing to, and the turns the capsules were planned for.
+        private var target: CameraOptions?
+        private var plannedFor = ""
+        private let projection: MapProjection
+        private let capsules: CapsuleStore
+
+        init(projection: MapProjection, capsules: CapsuleStore) {
+            self.projection = projection
+            self.capsules = capsules
+        }
 
         func update(_ view: MapView, model: ParticipantModel, padding: UIEdgeInsets, force: Bool) {
             // An inline style can finish loading inside MapView's init, before onStyleLoaded is observed.
@@ -105,18 +122,58 @@ struct OverviewMapView: UIViewRepresentable {
                 setLine(map, id: "wf-alts", coordinates: alts, color: OverviewMapView.altColor, width: 5, dashed: true)
             }
             // Camera: only when the frame token changes (V1.1).
+            var ease: CameraOptions?
             if force || framed != model.frameToken {
                 framed = model.frameToken
                 let framing = OverviewPlan.framing(leg: model.leg, state: nav)
                 if let camera = fit(map, bounds: view.bounds, coordinates: framing.coordinates.map(\.coordinate),
                                     bearing: framing.bearing, pitch: model.settings.overviewPitch_deg, padding: padding) {
+                    target = camera
                     if force {
                         map.setCamera(to: camera)
                     } else {
-                        view.camera.ease(to: camera, duration: 0.6)
+                        ease = camera
                     }
                 }
             }
+            // Capsules: at each reframe, and whenever the turns shown change in between (reaching
+            // a turn drops it before the engine counts it as passed, and the next one grows).
+            let shown = OverviewPlan.bubbles(leg: model.leg, state: nav, settings: model.settings).filter { $0.image != nil }
+            let signature = "\(framed)|" + shown.map { "\($0.id):\(Int($0.diameter))" }.joined(separator: ",")
+            if signature != plannedFor, let target {
+                plannedFor = signature
+                planCapsules(map, bounds: view.bounds, camera: target, model: model, nav: nav, padding: padding)
+            }
+            // After planning, whose trial cameras would otherwise land mid-ease.
+            if let ease { view.camera.ease(to: ease, duration: 0.6) }
+        }
+
+        /// Which turns fuse into capsules once the camera arrives, and which will when the walker
+        /// reaches the next turn and when it passes it (Mason, 3 Dec). All are laid out under trial
+        /// cameras, set and undone before the next frame draws; the store renders the first now
+        /// and the others in the background, in the order they'll be needed.
+        private func planCapsules(_ map: MapboxMap, bounds: CGRect, camera: CameraOptions, model: ParticipantModel, nav: NavState,
+                                  padding: UIEdgeInsets) {
+            let original = CameraOptions(cameraState: map.cameraState)
+            map.setCamera(to: camera)
+            let now = CapsuleLayout.plan(map: map, leg: model.leg, state: nav, settings: model.settings, screen: bounds.size)
+            var soon: [CapsuleLayout.Planned] = []
+            if let reaching = CapsulePlan.reachingNext(leg: model.leg, state: nav) {
+                soon += CapsuleLayout.plan(map: map, leg: model.leg, state: reaching, settings: model.settings, screen: bounds.size)
+            }
+            if let later = CapsulePlan.nextStage(leg: model.leg, state: nav) {
+                let framing = OverviewPlan.framing(leg: model.leg, state: later)
+                if let next = fit(map, bounds: bounds, coordinates: framing.coordinates.map(\.coordinate), bearing: framing.bearing,
+                                  pitch: model.settings.overviewPitch_deg, padding: padding) {
+                    map.setCamera(to: next)
+                    soon += CapsuleLayout.plan(map: map, leg: model.leg, state: later, settings: model.settings, screen: bounds.size)
+                }
+            }
+            map.setCamera(to: original)
+            Self.log.debug("capsules now \(now.map { $0.capsule.members.joined(separator: "+") }, privacy: .public) soon \(soon.map { $0.capsule.members.joined(separator: "+") }, privacy: .public)")
+            projection.planned(now)
+            capsules.want(now: now.map(\.render), soon: soon.map(\.render), leg: model.leg, settings: model.settings,
+                          sha: model.runner.packSHA)
         }
 
         /// The camera that fits the points inside the padded view at this bearing and pitch.

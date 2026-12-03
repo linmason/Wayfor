@@ -107,6 +107,7 @@ All `<trkseg>`s of a track are joined in order.
     "faintStreets": true,
     "busyIncludesRoads": false,
     "snapAhead_m": 50,
+    "snapContinuity": 0.5,
     "speedSmoothing_s": 3,
     "standingSpeed_mps": 0.3,
     "altExtraMinutesMin": 2,
@@ -114,7 +115,8 @@ All `<trkseg>`s of a track are joined in order.
     "abLengthTolerance_pct": 10,
     "overlayArm_m": 250,
     "areaNear_m": 30,
-    "overviewPitch_deg": 50
+    "overviewPitch_deg": 50,
+    "positionSmoothing_s": 2
   }
 }
 ```
@@ -124,6 +126,7 @@ Every setting is optional and falls back to the default shown. Values marked *pr
 **Added in Phase 2.** The engine needed these values, and thresholds live here, not in code:
 
 - `snapAhead_m`: a fix may snap at most this far ahead of the last position, plus the walking distance since then (`walkingSpeed_mps` × seconds). This stops a loop, such as the practice route, from jumping to its end, and stops a route that passes itself from skipping ahead.
+- `snapContinuity` (Phase 4): within that window, a fix snaps to the point that minimises its distance from the fix plus this weight × how far along it is from where the walker should be by now (last position plus their pace × the time since). Where a route doubles back close to itself, the nearest point to a noisy fix can be on the other stretch; with 0.5, a 30 m jump costs as much as 15 m of distance. A fix right on the route still snaps where it is. 0 is plain nearest-point snapping.
 - `speedSmoothing_s`: the time constant of the walking-speed average used to time cues.
 - `standingSpeed_mps`: below this speed the walker counts as standing, so cues are timed with `walkingSpeed_mps` instead.
 - `altExtraMinutesMin`, `altExtraMinutesMax` and `abLengthTolerance_pct`: the study plan's targets behind W-ALT-MINUTES and W-AB-LENGTH.
@@ -136,6 +139,7 @@ Every setting is optional and falls back to the default shown. Values marked *pr
 **Added in Phase 4.**
 
 - `overviewPitch_deg`: the overview camera's tilt. Overview bubbles are rendered at it too, so they look at their junction from the same angle as the map around them.
+- `positionSmoothing_s`: the walker's dot follows the position smoothed over this many seconds. On the route it sits on the route and doesn't step back for GPS jitter; off the route it shows where the walker is.
 
 `site.json` may carry other keys, which are ignored. The dev packs add `attribution`.
 

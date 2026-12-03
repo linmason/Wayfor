@@ -41,6 +41,30 @@ public struct JunctionImageSpec: Sendable, Equatable {
         public var id: String
         public var points: [LatLon]
         public var extraMinutes: Int
+
+        public init(id: String, points: [LatLon], extraMinutes: Int) {
+            self.id = id
+            self.points = points
+            self.extraMinutes = extraMinutes
+        }
+    }
+
+    public init(routeLeg: String, decisionPoint: DecisionPoint, key: String, junction: String, variants: [ImageVariant],
+                center: LatLon, heading: Double, distance_m: Double, pitch_deg: Double, size_px: Int,
+                approach: [LatLon], exit: [LatLon], arms: [Arm]) {
+        self.routeLeg = routeLeg
+        self.decisionPoint = decisionPoint
+        self.key = key
+        self.junction = junction
+        self.variants = variants
+        self.center = center
+        self.heading = heading
+        self.distance_m = distance_m
+        self.pitch_deg = pitch_deg
+        self.size_px = size_px
+        self.approach = approach
+        self.exit = exit
+        self.arms = arms
     }
 
     /// The hand-made image that replaces this point's snapshot and overlay, if the pack has one.
@@ -118,7 +142,7 @@ public enum JunctionImagePlan {
     }
 
     /// Alternatives that leave the route at this decision point, as dashed arms.
-    static func arms(at dp: DecisionPoint, leg: RouteLeg, settings: SiteSettings) -> [JunctionImageSpec.Arm] {
+    public static func arms(at dp: DecisionPoint, leg: RouteLeg, settings: SiteSettings) -> [JunctionImageSpec.Arm] {
         leg.alternatives
             .filter { $0.branchAlong >= dp.along - settings.zone_m && $0.branchAlong <= dp.along + settings.turn_m }
             .map { JunctionImageSpec.Arm(id: $0.id, points: $0.path.slice(from: $0.branchAlong, to: $0.sectionStart + settings.overlayArm_m),
@@ -143,7 +167,7 @@ public enum JunctionImagePlan {
 
     /// The line from its first point until it first passes `limit` metres behind `center`, seen
     /// along `heading`, ending on that limit.
-    static func cutBehind(_ line: [LatLon], center: LatLon, heading: Double, limit: Double) -> [LatLon] {
+    public static func cutBehind(_ line: [LatLon], center: LatLon, heading: Double, limit: Double) -> [LatLon] {
         func depth(_ p: LatLon) -> Double {
             Geo.distance(center, p) * cos((Geo.bearing(from: center, to: p) - heading) * .pi / 180)
         }

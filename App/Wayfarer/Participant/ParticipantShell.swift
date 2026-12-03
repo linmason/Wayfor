@@ -126,7 +126,81 @@ struct MorphLayer: View {
     var body: some View {
         let strips = model.nav.map { NextTurnsPlan.strips(leg: model.leg, state: $0, settings: model.settings) } ?? []
         let targets = NextTurnsLayout.frames(count: strips.count, size: full, safe: safe)
-        let ringFirst = model.nav.map { CompassPlan.nextIsInsideRing(leg: model.leg, state: $0, settings: model.settings) } ?? false
+        let ringFirst = model.nav.map { CompassPlan.nextIsInsideRing(leg: model.leg, state: $0, settings: model.settings, walker: model.walker) } ?? false
+        if other == .compass {
+            compassPull(strips: strips, targets: targets, ringFirst: ringFirst)
+        } else {
+            bubbleMorph(strips: strips, targets: targets, ringFirst: ringFirst)
+        }
+    }
+
+    /// Compass mode to the next turns (T3, Mason 2 Dec). The sheet's preview fills the section
+    /// above the descending edge, its arc straightening; then it settles into its strip while the
+    /// strips above it slide down from the top of the screen. If the next turn is inside the ring,
+    /// the ring becomes the first strip.
+    @ViewBuilder private func compassPull(strips: [NextTurnsPlan.Strip], targets: [CGRect], ringFirst: Bool) -> some View {
+        let g = CompassGeometry(size: full)
+        let preview = model.nav.flatMap { CompassPlan.previewTurn(leg: model.leg, state: $0, settings: model.settings, walker: model.walker) }
+        let k = preview.flatMap { p in strips.firstIndex { $0.id == p.point.name } }
+        let s = CGFloat(self.s)
+        // First the edge comes down with the finger; from a third of the way the preview settles.
+        let settle = smoothstep(0.35, 1, s), arch = 1 - smoothstep(0, 0.35, s)
+        let previewFrame: CGRect? = k.map { k in
+            let t = targets[k]
+            let bottom = g.sheetBottom + (t.maxY - g.sheetBottom) * s
+            let top = t.minY * settle
+            return CGRect(x: t.minX * settle, y: top, width: full.width + (t.width - full.width) * settle, height: max(bottom - top, 1))
+        }
+        ZStack {
+            ForEach(Array(zip(strips, targets).enumerated()), id: \.offset) { i, pair in
+                let (strip, target) = pair
+                if i == k, let frame = previewFrame {
+                    let radius = NextTurnsLayout.cornerRadius * settle
+                    KeyedJunctionImage(key: strip.imageKey, variant: .strip, sha: model.runner.packSHA)
+                        .frame(width: frame.width, height: frame.height)
+                        .clipShape(PullSheetShape(geometry: g, originX: frame.minX, arch: arch, radius: radius))
+                        .overlay(alignment: .bottom) {
+                            // The sheet's grab bar, fading as the edge straightens.
+                            Capsule().fill(.white.opacity(0.9)).frame(width: 40, height: 5)
+                                .offset(y: -16 - (g.sheetBottom - g.sheetEdge(x: g.center.x, flatten: 0)) * arch)
+                                .opacity(arch)
+                        }
+                        .shadow(color: .black.opacity(0.25 * (1 - settle)), radius: 8, y: 4)
+                        .position(x: frame.midX, y: frame.midY)
+                } else if i == 0, ringFirst {
+                    // The ring becomes the first strip (T3).
+                    let frame = lerp(model.ringFrame, target, Double(s))
+                    ZStack {
+                        KeyedJunctionImage(key: strip.imageKey, variant: .bubble, sha: model.runner.packSHA).opacity(1 - s)
+                        KeyedJunctionImage(key: strip.imageKey, variant: .strip, sha: model.runner.packSHA).opacity(s)
+                    }
+                    .frame(width: max(frame.width, 1), height: max(frame.height, 1))
+                    .clipShape(RoundedRectangle(cornerRadius: model.ringFrame.width / 2 + (NextTurnsLayout.cornerRadius - model.ringFrame.width / 2) * s))
+                    .position(x: frame.midX, y: frame.midY)
+                } else {
+                    // Above the preview: stacked on it, sliding down from the top edge as it settles.
+                    // Below it (the next turns inside the ring): rising from the bottom edge.
+                    let dy: CGFloat = {
+                        guard let k, let frame = previewFrame else { return -(1 - smoothstep(0, 1, s)) * target.maxY }
+                        return i > k ? frame.minY - targets[k].minY : (1 - settle) * (full.height - target.minY)
+                    }()
+                    KeyedJunctionImage(key: strip.imageKey, variant: .strip, sha: model.runner.packSHA)
+                        .frame(width: target.width, height: target.height)
+                        .clipShape(RoundedRectangle(cornerRadius: NextTurnsLayout.cornerRadius))
+                        .position(x: target.midX, y: target.midY + dy)
+                }
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    private func smoothstep(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
+        let t = min(max((x - a) / (b - a), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    /// The overview's bubbles growing into their strips (T2).
+    @ViewBuilder private func bubbleMorph(strips: [NextTurnsPlan.Strip], targets: [CGRect], ringFirst: Bool) -> some View {
         ZStack {
             ForEach(Array(zip(strips, targets).enumerated()), id: \.offset) { i, pair in
                 let (strip, target) = pair
@@ -174,5 +248,39 @@ struct MorphLayer: View {
         let t = CGFloat(t)
         return CGRect(x: a.minX + (b.minX - a.minX) * t, y: a.minY + (b.minY - a.minY) * t,
                       width: a.width + (b.width - a.width) * t, height: a.height + (b.height - a.height) * t)
+    }
+}
+
+/// The preview's outline during the pull: the sheet's shape at first, its lower edge arched up
+/// around the ring, straightening as `arch` goes to 0, with corners rounding to a strip's.
+/// In the frame's own coordinates; `originX` is where the frame starts on screen.
+nonisolated struct PullSheetShape: Shape {
+    let geometry: CompassGeometry
+    let originX: CGFloat
+    let arch: CGFloat
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(radius, rect.width / 2, rect.height / 2)
+        // How far the edge rises at screen x: none at the sides, most in the middle.
+        func rise(_ x: CGFloat) -> CGFloat {
+            (geometry.sheetBottom - geometry.sheetEdge(x: originX + x, flatten: 0)) * arch
+        }
+        var p = Path()
+        p.move(to: CGPoint(x: r, y: 0))
+        p.addLine(to: CGPoint(x: rect.width - r, y: 0))
+        p.addArc(center: CGPoint(x: rect.width - r, y: r), radius: r, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
+        p.addLine(to: CGPoint(x: rect.width, y: rect.height - r - rise(rect.width)))
+        p.addArc(center: CGPoint(x: rect.width - r, y: rect.height - r - rise(rect.width)), radius: r,
+                 startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+        for x in stride(from: rect.width - r, through: r, by: -4) {
+            p.addLine(to: CGPoint(x: x, y: rect.height - rise(x)))
+        }
+        p.addLine(to: CGPoint(x: r, y: rect.height - rise(r)))
+        p.addArc(center: CGPoint(x: r, y: rect.height - r - rise(0)), radius: r, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+        p.addLine(to: CGPoint(x: 0, y: r))
+        p.addArc(center: CGPoint(x: r, y: r), radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        p.closeSubpath()
+        return p
     }
 }
