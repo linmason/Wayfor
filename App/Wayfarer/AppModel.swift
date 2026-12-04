@@ -59,14 +59,8 @@ final class AppModel {
                 logger.error("-WFPasscode could not be stored: \(String(describing: error), privacy: .public)")
             }
         }
-        switch launch.renderer {
-        case .plain:
-            study.images.renderer = PlainBackdropRenderer(reason: "-WFRenderer plain")
-            study.stageImagery.mode = .none
-        case .mapbox:
-            study.images.renderer = MapboxBackdropRenderer(reason: "-WFRenderer mapbox")
-            study.stageImagery.mode = .satellite
-        case nil: break
+        if let first = launch.renderer {
+            study.snapshots.first = first
         }
         if let pack = launch.installPack {
             do {

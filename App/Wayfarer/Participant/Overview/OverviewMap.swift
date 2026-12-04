@@ -179,7 +179,7 @@ struct OverviewMapView: UIViewRepresentable {
         private func key(_ framing: (bearing: Double, coordinates: [LatLon]), model: ParticipantModel, bounds: CGRect,
                          padding: UIEdgeInsets) -> String {
             StageImagery.key(framing: framing.coordinates, bearing: framing.bearing, pitch: model.settings.overviewPitch_deg,
-                             size: bounds.size, padding: padding, mode: imagery.mode)
+                             size: bounds.size, padding: padding, first: imagery.snapshots.first)
         }
 
         /// The map's current camera as a stage picture to take: the camera, and four ground points

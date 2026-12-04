@@ -66,7 +66,7 @@ struct JunctionImagesView: View {
                         .accessibilityIdentifier("images.status")
                     if let error = images.lastError { Label(error, systemImage: "xmark.octagon.fill").foregroundStyle(.red) }
                 } footer: {
-                    Text("Apple Flyover snapshots: satellite with realistic elevation, camera on the approach. Where no imagery comes back, a plain backdrop marked \"No imagery\" stands in, so the overlay can be checked; those must be re-rendered or overridden before the field.")
+                    Text("Each junction is taken from the approach, from the same sources in the same order as the overview's windows: Apple Flyover (satellite with realistic elevation), then Mapbox Satellite. Without either, the base map or a plain backdrop marked \"No imagery\" stands in, so the overlay can be checked; those must be re-rendered or overridden before the field.")
                 }
                 Section("Junctions") {
                     ForEach(item.imageSpecs, id: \.key) { spec in
@@ -75,7 +75,7 @@ struct JunctionImagesView: View {
                             VStack(alignment: .leading) {
                                 Text(spec.key)
                                 if let entry = manifest[spec.key] {
-                                    Text(entry.override ? "Override" : entry.imagery ? "Flyover" : "No imagery")
+                                    Text(entry.override ? "Override" : entry.source?.label ?? "Render again")
                                         .font(.caption).foregroundStyle(entry.imagery ? Color.secondary : Color.orange)
                                 }
                             }
@@ -131,9 +131,17 @@ struct RenderPreviewView: View {
                             .accessibilityIdentifier("preview.title")
                         Label("\(spec.decisionPoint.turn.rawValue) \(Int(spec.decisionPoint.turnAngle.rounded()))°",
                               systemImage: ValidationReportSections.symbol(spec.decisionPoint.turn))
-                        if entry?.imagery == false {
-                            Label("No imagery: this image can't be used in the field", systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
+                        if let entry {
+                            if !entry.imagery {
+                                Label("\(entry.source?.label ?? "Old render"): this image can't be used in the field", systemImage: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                            } else if !entry.override, let source = entry.source {
+                                Label(source.label, systemImage: source == .flyover ? "view.3d" : "photo")
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let note = entry.note {
+                                Text(note).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         HStack(alignment: .top, spacing: 12) {
                             JunctionImage(sha: item.sha256, spec: spec, variant: .bubble).frame(width: 150, height: 150)
@@ -148,7 +156,7 @@ struct RenderPreviewView: View {
                             if on { checks.checked.insert(spec.key) } else { checks.checked.remove(spec.key) }
                             study.packs.saveChecks(checks, for: item.id)
                         })) {
-                            Text("Checked: the junction is in 3D, shows no names, and the arrow is on the right exit")
+                            Text("Checked: the junction reads clearly, shows no names, and the arrow is on the right exit")
                         }
                         .disabled(entry == nil || (entry?.imagery == false && !model.launch.acceptPlainImages))
                         .accessibilityIdentifier("preview.checked")

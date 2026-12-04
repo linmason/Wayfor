@@ -26,7 +26,7 @@ This is an iOS prototype for a paired-walk field study. It is compared against G
 - `Config/Base.xcconfig`: bundle IDs, team and App Group. `Config/Secrets.xcconfig` is git-ignored and holds `MAPBOX_TOKEN = pk.…`.
 - `Packages/WayfarerKit`: pure Swift logic, in the modules GeoKit, SitePack, NavEngine, StudyLog, Replay, ControlLeg and ParticipantPlan (what the participant views show and where: bubbles, capsules, framing, strips, compass arcs, the drag rule). `TestSupport` holds the tests’ synthetic grid pack and finds the repo’s `SitePacks/`.
 - `App/Wayfarer` (SwiftUI app), `App/WayfarerWidgets` (Live Activity), `App/Shared` (code built into both).
-- `App/Wayfarer/Study` (`StudyModel`, `PackStore`, `SessionExporter`), `Leg` (`LegRunner`, `LegScreen`), `Images` (`JunctionRenderer`, `MapboxBackdropRenderer`, `OverlayPainter`, cache, `StageImagery`: the overview's imagery, one picture per stage), `BaseMap` (offline region, `areas.json`), `Researcher/{Packs,Session,Simulate}`.
+- `App/Wayfarer/Study` (`StudyModel`, `PackStore`, `SessionExporter`), `Leg` (`LegRunner`, `LegScreen`), `Images` (`Snapshots`: the one chain every picture of the ground comes down, Flyover → Mapbox Satellite → base map → plain; `JunctionImageStore` and `OverlayPainter` for the junction images; `StageImagery`: the overview's imagery, one picture per stage), `BaseMap` (offline region, `areas.json`), `Researcher/{Packs,Session,Simulate}`.
 - `App/Wayfarer/Participant`: `ParticipantShell` (the views, the drags and the morphs between them), `ParticipantModel`, and `Overview` (Mapbox), `NextTurns`, `Compass` (MapKit inner ring).
 - `App/Wayfarer/Researcher/Diagnostics`: the week-1 spike runners, one per check (#1–9). Results are recorded in `docs/spike-results.md`.
 - `App/Wayfarer/BaseMap/wayfarer-base.json`: the bundled Mapbox style (Streets v8, tints only).
@@ -74,8 +74,8 @@ Launch arguments for Simulator automation (Debug builds only):
 - `-WFSimLeave <dp> <metres>`: the auto-sim walker leaves the route at that decision point and comes back, e.g. `-WFSimLeave 3 20` (AT5).
 - `-WFRunSpike <check>`: opens Diagnostics and runs one spike check, e.g. `-WFRunSpike flyover` or `-WFRunSpike mapbox`. Results go to `Documents/Spike/` in the app container (`xcrun simctl get_app_container booted <bundle id> data`).
 
-- `-WFRenderer plain|mapbox`: renders junction images without trying MapKit first, which doesn't load on this Mac's network anyway: `plain` on the grey "No imagery" backdrop (fastest, for tests), `mapbox` on the base map with its streets, parks and water. It also sets the overview's imagery: none with `plain` (the windows show the base map), Mapbox Satellite with `mapbox`.
-- `-WFRenderImages`: renders the active pack's junction images at launch, e.g. with `-WFInstallPack oslo-dev -WFRenderer mapbox`.
+- `-WFRenderer satellite|basemap|plain`: where the snapshot chain starts, for the overview's windows and the junction images alike. `satellite` skips Flyover, which comes back blank on this Mac's network anyway (it is rejected and Satellite stands in without the flag too, just slower); `basemap` starts at the base map (junction images only: the overview's windows then show the live map); `plain` uses the grey "No imagery" backdrop (fastest, for tests). `mapbox` is the old name for `satellite`.
+- `-WFRenderImages`: renders the active pack's junction images at launch, e.g. with `-WFInstallPack oslo-dev -WFRenderer satellite`.
 - `-WFAcceptPlainImages`: lets plain images be ticked in the preview and adds a "Check every junction" button, so a session can be set up in the Simulator.
 - `-WFUITestGate`: the leg panel's corner also opens with one finger, because XCUITest can't do a two-finger long-press.
 - `-WFUITestLog`: shows the last `view` events on screen (`debug.viewLog`), so the AT17 UI tests can read them.

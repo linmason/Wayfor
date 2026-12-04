@@ -7,13 +7,22 @@ import UIKit
 /// SHA-256, so the widget can read the lock-screen image too (spec §6.3):
 ///
 ///     Images/<packSHA>/<leg>-<DP>-{bubble,strip,lock}.png
-///     Images/<packSHA>/manifest.json   which images have real imagery
+///     Images/<packSHA>/manifest.json   where each junction's pictures came from
+///
+/// Pictures come down the same `SnapshotChain` as the overview's windows: Flyover, then Mapbox
+/// Satellite, then the base map, then the plain backdrop.
 @Observable
 final class JunctionImageStore {
     struct Entry: Codable, Equatable {
-        var imagery: Bool
+        /// The worse of the junction's two snapshots (square and wide); nil for an override, and
+        /// in manifests written before the shared chain, whose images are rendered again.
+        var source: SnapshotSource?
         var override: Bool
         var note: String?
+
+        var imagery: Bool { override || source?.isImagery == true }
+        /// Rendered by the current chain, or replaced by hand.
+        var isCurrent: Bool { override || source != nil }
     }
 
     /// Pixel sizes. The bubble uses the pack's `snapshot.size_px`; the strip is the full width
@@ -34,7 +43,11 @@ final class JunctionImageStore {
     /// Bumped after a render, so views reload their images.
     private(set) var generation = 0
 
-    var renderer: any JunctionRenderer = MapKitSnapshotRenderer()
+    @ObservationIgnored let snapshots: SnapshotChain
+
+    init(snapshots: SnapshotChain) {
+        self.snapshots = snapshots
+    }
 
     static var root: URL {
         AppGroup.imagesURL ?? URL.applicationSupportDirectory.appending(path: "Images")
@@ -66,20 +79,32 @@ final class JunctionImageStore {
         (try? JSONDecoder().decode([String: Entry].self, from: Data(contentsOf: folder(for: sha).appending(path: "manifest.json")))) ?? [:]
     }
 
-    /// Junctions with every image.
+    /// Junctions with every image, rendered by the current chain.
     func renderedCount(for item: PackStore.Installed) -> Int {
-        item.imageSpecs.filter { spec in
-            spec.variants.allSatisfy { FileManager.default.fileExists(atPath: url(for: spec, variant: $0, sha: item.sha256).path) }
+        let manifest = manifest(sha: item.sha256)
+        return item.imageSpecs.filter { spec in
+            manifest[spec.key]?.isCurrent == true
+                && spec.variants.allSatisfy { FileManager.default.fileExists(atPath: url(for: spec, variant: $0, sha: item.sha256).path) }
         }.count
     }
 
+    /// How many junctions are rendered, and from what where it isn't Flyover.
     func status(for item: PackStore.Installed) -> String {
         if progress != nil, current?.hasPrefix(item.sha256) == true { return "Rendering…" }
         let total = item.imageSpecs.count, done = renderedCount(for: item)
         guard done > 0 else { return "Not rendered" }
-        // Junctions with any image short of imagery.
-        let plain = Set(manifest(sha: item.sha256).filter { !$0.value.imagery }.keys.map { $0.split(separator: "@")[0] }).count
-        return plain > 0 ? "\(done) of \(total), \(plain) without imagery" : "\(done) of \(total)"
+        let entries = manifest(sha: item.sha256).values.filter { $0.isCurrent && !$0.override }
+        let fallbacks = SnapshotSource.allCases.dropFirst().compactMap { source -> String? in
+            let n = entries.filter { $0.source == source }.count
+            guard n > 0 else { return nil }
+            switch source {
+            case .flyover: return nil
+            case .satellite: return "\(n) from Mapbox Satellite"
+            case .baseMap: return "\(n) on the base map"
+            case .plain: return "\(n) without imagery"
+            }
+        }
+        return (["\(done) of \(total)"] + fallbacks).joined(separator: ", ")
     }
 
     var isRendering: Bool { progress != nil }
@@ -118,38 +143,26 @@ final class JunctionImageStore {
                 if variant == .bubble { image = OverlayPainter.circle(image) }
                 try write(image, spec: spec, variant: variant, sha: item.sha256)
             }
-            return Entry(imagery: true, override: true)
+            return Entry(source: nil, override: true)
         }
         let square = try await base(spec, size: Self.size(.bubble, settings: settings))
         guard spec.variants.contains(.strip) else {
             try write(OverlayPainter.circle(OverlayPainter.paint(square, spec: spec, variant: .bubble)), spec: spec, variant: .bubble, sha: item.sha256)
-            return Entry(imagery: square.imagery, override: false, note: square.note)
+            return Entry(source: square.source, override: false, note: square.note)
         }
         let wide = try await base(spec, size: Self.size(.strip, settings: settings))
         try write(OverlayPainter.circle(OverlayPainter.paint(square, spec: spec, variant: .bubble)), spec: spec, variant: .bubble, sha: item.sha256)
         try write(OverlayPainter.paint(wide, spec: spec, variant: .strip), spec: spec, variant: .strip, sha: item.sha256)
         let lockScale = Self.size(.lock, settings: settings).width / square.image.size.width
         try write(OverlayPainter.paint(square, spec: spec, variant: .lock, scale: lockScale), spec: spec, variant: .lock, sha: item.sha256)
-        return Entry(imagery: square.imagery && wide.imagery, override: false, note: square.note ?? wide.note)
+        return Entry(source: max(square.source, wide.source), override: false, note: square.note ?? wide.note)
     }
 
-    /// Tries the renderer. With no imagery, the junction is drawn on the site's base map, so it
-    /// still shows its streets; if even that fails, on the plain backdrop, so the overlay can be checked.
-    func base(_ spec: JunctionImageSpec, size: CGSize) async throws -> RenderedBase {
-        var reason: String
-        do {
-            return try await renderer.base(for: spec, size: size)
-        } catch {
-            reason = error.localizedDescription
-        }
-        if !(renderer is MapboxBackdropRenderer) {
-            do {
-                return try await MapboxBackdropRenderer(reason: reason).base(for: spec, size: size)
-            } catch {
-                reason += "; \(error.localizedDescription)"
-            }
-        }
-        return try await PlainBackdropRenderer(reason: reason).base(for: spec, size: size)
+    /// The junction from its camera, down the whole chain: without imagery it is drawn on the
+    /// site's base map, so it still shows its streets, and failing that on the plain backdrop, so
+    /// the overlay can be checked.
+    func base(_ spec: JunctionImageSpec, size: CGSize) async throws -> GroundSnapshot {
+        try await snapshots.take(SnapshotCamera(junction: spec, size: size), through: .plain)
     }
 
     private func write(_ image: UIImage, spec: JunctionImageSpec, variant: ImageVariant, sha: String) throws {

@@ -10,9 +10,11 @@ import StudyLog
 @Observable
 final class StudyModel {
     let packs: PackStore
+    /// Where every picture of the ground comes from, and how it falls back (`SnapshotChain`).
+    let snapshots = SnapshotChain()
     let images: JunctionImageStore
     /// The overview's imagery, one picture per stage, taken when needed and cached (`StageImagery`).
-    let stageImagery = StageImagery()
+    let stageImagery: StageImagery
     let baseMap = BaseMapPreparer()
     let sessions: SessionStore
 
@@ -25,7 +27,8 @@ final class StudyModel {
     private(set) var lastError: String?
 
     init(packs: PackStore = PackStore(), sessions: SessionStore = SessionStore(root: URL.documentsDirectory)) {
-        images = JunctionImageStore()
+        images = JunctionImageStore(snapshots: snapshots)
+        stageImagery = StageImagery(snapshots: snapshots)
         self.packs = packs
         self.sessions = sessions
         session = sessions.all().first { !$0.isComplete }

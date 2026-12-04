@@ -8,8 +8,9 @@ import Foundation
 /// - `-WFSimLine <line>`: the auto-sim walker takes this line instead of `main`, e.g. `alt-park` (AT4).
 /// - `-WFSimLeave <dp> <metres>`: the auto-sim walker leaves the route at that decision point (AT5).
 /// - `-WFRunSpike <check>`: opens Diagnostics and runs one spike check, e.g. `-WFRunSpike flyover`.
-/// - `-WFRenderer plain|mapbox`: renders junction images on the plain backdrop (fast; for tests) or
-///   on the Mapbox base map, without trying MapKit first.
+/// - `-WFRenderer satellite|basemap|plain`: where pictures of the ground start, for the overview and
+///   the junction images alike (`SnapshotChain`): Mapbox Satellite without trying Flyover first, the
+///   base map, or the plain backdrop (fast; for tests). `mapbox` is the old name for `satellite`.
 /// - `-WFRenderImages`: renders the active pack's junction images at launch.
 /// - `-WFAcceptPlainImages`: lets images without imagery be ticked in the preview (for Simulator tests).
 /// - `-WFUITestGate`: the leg panel's corner also opens with one finger, since UI tests can't use two.
@@ -18,10 +19,6 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     nonisolated struct AutoSim: Equatable, Sendable {
         var routeLeg: String
         var speed: Double
-    }
-
-    nonisolated enum Renderer: String, Equatable, Sendable {
-        case plain, mapbox
     }
 
     nonisolated struct SimLeave: Equatable, Sendable {
@@ -35,8 +32,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     var simLine: String?
     var simLeave: SimLeave?
     var runSpike: String?
-    /// A junction renderer in place of MapKit's.
-    var renderer: Renderer?
+    /// The snapshot chain's first source, in place of Flyover.
+    var renderer: SnapshotSource?
     var renderImages = false
     var acceptPlainImages = false
     var uiTestGate = false
@@ -93,11 +90,11 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
                     options.problems.append("-WFSimLeave needs a decision point number and metres")
                 }
             case "-WFRenderer":
-                if let renderer = value(at: i + 1).flatMap(Renderer.init(rawValue:)) {
+                if let renderer = value(at: i + 1).flatMap({ SnapshotSource(rawValue: $0 == "mapbox" ? "satellite" : $0) }) {
                     options.renderer = renderer
                     i += 1
                 } else {
-                    options.problems.append("-WFRenderer takes plain or mapbox")
+                    options.problems.append("-WFRenderer takes satellite, basemap or plain")
                 }
             case "-WFRenderImages":
                 options.renderImages = true

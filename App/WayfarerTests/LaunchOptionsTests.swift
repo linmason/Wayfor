@@ -25,9 +25,11 @@ struct LaunchOptionsTests {
 
     @Test func parsesTheRenderer() {
         #expect(LaunchOptions.parse(["-WFRenderer", "plain"]).renderer == .plain)
-        #expect(LaunchOptions.parse(["-WFRenderer", "mapbox", "-WFRenderImages"]).renderer == .mapbox)
+        #expect(LaunchOptions.parse(["-WFRenderer", "basemap"]).renderer == .baseMap)
+        #expect(LaunchOptions.parse(["-WFRenderer", "satellite", "-WFRenderImages"]).renderer == .satellite)
+        #expect(LaunchOptions.parse(["-WFRenderer", "mapbox"]).renderer == .satellite)
         #expect(LaunchOptions.parse(["-WFRenderImages"]).renderImages)
-        let bad = LaunchOptions.parse(["-WFRenderer", "flyover"])
+        let bad = LaunchOptions.parse(["-WFRenderer", "google"])
         #expect(bad.renderer == nil)
         #expect(bad.problems.count == 1)
     }

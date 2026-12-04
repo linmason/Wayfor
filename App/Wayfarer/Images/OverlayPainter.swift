@@ -1,77 +1,8 @@
 import GeoKit
-import MapKit
 import SitePack
 import UIKit
 
-/// A junction's base picture and how to place coordinates on it.
-struct RenderedBase {
-    var image: UIImage
-    /// Coordinate → point in `image`'s coordinate space (points, not pixels).
-    var project: (LatLon) -> CGPoint
-    /// False when no imagery could be had and a plain backdrop stands in.
-    var imagery: Bool
-    var note: String?
-}
-
-/// Makes a junction's base picture (spec §6.3 steps 1–2). Behind a protocol so whatever spike #5
-/// settles on (snapshotter or off-screen map view) only swaps the implementation (build plan).
-@MainActor
-protocol JunctionRenderer {
-    func base(for spec: JunctionImageSpec, size: CGSize) async throws -> RenderedBase
-}
-
-extension LatLon {
-    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
-}
-
-/// Flyover: satellite imagery with realistic elevation, camera on the approach bearing.
-struct MapKitSnapshotRenderer: JunctionRenderer {
-    func base(for spec: JunctionImageSpec, size: CGSize) async throws -> RenderedBase {
-        let options = MKMapSnapshotter.Options()
-        options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
-        options.camera = MKMapCamera(lookingAtCenter: spec.center.coordinate, fromDistance: spec.distance_m,
-                                     pitch: spec.pitch_deg, heading: spec.heading)
-        options.size = size
-        options.traitCollection = UITraitCollection(displayScale: 1)
-        let snapshot = try await MKMapSnapshotter(options: options).start()
-        return RenderedBase(image: snapshot.image, project: { snapshot.point(for: $0.coordinate) }, imagery: true)
-    }
-}
-
-/// Stands in when there is no imagery (no network, or MapKit refuses): a plain backdrop seen from
-/// above, heading-up, so the overlay can still be checked. The preview marks these images, and
-/// they are never good enough to tick.
-struct PlainBackdropRenderer: JunctionRenderer {
-    var reason: String
-
-    func base(for spec: JunctionImageSpec, size: CGSize) async throws -> RenderedBase {
-        // The scale the tilted cameras have at the junction, at the spec's distance.
-        let k = 1.5 * size.height / spec.distance_m
-        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
-        let project: (LatLon) -> CGPoint = { p in
-            let d = Geo.distance(spec.center, p), b = Geo.bearing(from: spec.center, to: p) - spec.heading
-            let r = b * .pi / 180
-            return CGPoint(x: centre.x + sin(r) * d * k, y: centre.y - cos(r) * d * k)
-        }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            UIColor(red: 0.86, green: 0.87, blue: 0.85, alpha: 1).setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
-            let text = "No imagery" as NSString
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: max(size.height / 18, 11), weight: .semibold),
-                .foregroundColor: UIColor.darkGray,
-            ]
-            // Centred near the top, so the round bubble crop keeps it.
-            let width = text.size(withAttributes: attributes).width
-            text.draw(at: CGPoint(x: (size.width - width) / 2, y: size.height / 8), withAttributes: attributes)
-        }
-        return RenderedBase(image: image, project: project, imagery: false, note: reason)
-    }
-}
-
-/// Draws the route onto a base picture (spec §6.3 step 3): approach and exit in blue, running to
+/// Draws the route onto a junction's snapshot (spec §6.3 step 3): approach and exit in blue, running to
 /// the picture's edge, with a white direction arrow on the exit, alternative arms dashed light
 /// blue — or navy with their extra minutes on the lock-screen variant.
 enum OverlayPainter {
@@ -79,7 +10,7 @@ enum OverlayPainter {
     static let lightBlue = UIColor(red: 0.56, green: 0.77, blue: 1.0, alpha: 1)
     static let navy = UIColor(red: 0.11, green: 0.17, blue: 0.42, alpha: 1)
 
-    static func paint(_ base: RenderedBase, spec: JunctionImageSpec, variant: ImageVariant, scale: CGFloat = 1) -> UIImage {
+    static func paint(_ base: GroundSnapshot, spec: JunctionImageSpec, variant: ImageVariant, scale: CGFloat = 1) -> UIImage {
         let size = CGSize(width: base.image.size.width * scale, height: base.image.size.height * scale)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
