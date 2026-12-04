@@ -53,13 +53,15 @@ struct SnapshotCamera {
     var pixelScale: CGFloat
     /// Mapbox's camera, for Satellite and the base map.
     var mapbox: CameraOptions
-    /// Flyover's and the plain backdrop's: the ground at the picture's centre, looked at along
-    /// `heading`, tilted `pitch`, and the points per metre wanted there (by area, so tilt counts
-    /// once, as `CapsuleLayout.mapScale` measures the overview).
+    /// Flyover's and the plain backdrop's: the ground `centre`, looked at along `heading`, tilted
+    /// `pitch`, and the points per metre wanted there (by area, so tilt counts once, as
+    /// `CapsuleLayout.mapScale` measures the overview).
     var centre: LatLon
     var heading: Double
     var pitch: Double
     var scale: Double
+    /// Where `centre` lands in the picture, if not at its middle (the sheet picture's junction).
+    var focus: CGPoint? = nil
 
     /// Points per metre across the view at the centre: `scale` before the tilt shortens the
     /// ground along the view.
@@ -70,14 +72,23 @@ extension SnapshotCamera {
     /// A junction's camera (spec §6.3 step 1): centred on it, along the approach, at the spec's
     /// distance and pitch. Mapbox's camera stands 1.5 view heights from what it looks at (its
     /// 36.87° field of view), which turns the distance into a zoom.
-    init(junction spec: JunctionImageSpec, size: CGSize) {
-        let across = 1.5 * size.height / spec.distance_m
+    ///
+    /// The sheet picture passes the strip's frame as `like` and where its junction goes as
+    /// `focus`: it is taken at the strip's scale with the junction where the strip has it, and the
+    /// rest of the picture carries on below.
+    init(junction spec: JunctionImageSpec, size: CGSize, like frame: CGSize? = nil, focus: CGPoint? = nil) {
+        let across = 1.5 * (frame ?? size).height / spec.distance_m
         let worldMetres = 40_075_016.686 * cos(spec.center.lat * .pi / 180)
+        // Mapbox puts the camera's centre in the middle of what padding leaves.
+        let padding = focus.map { f in
+            UIEdgeInsets(top: max(2 * f.y - size.height, 0), left: max(2 * f.x - size.width, 0),
+                         bottom: max(size.height - 2 * f.y, 0), right: max(size.width - 2 * f.x, 0))
+        }
         self.init(size: size, pixelScale: 1,
-                  mapbox: CameraOptions(center: spec.center.coordinate, zoom: log2(across * worldMetres / 512),
+                  mapbox: CameraOptions(center: spec.center.coordinate, padding: padding, zoom: log2(across * worldMetres / 512),
                                         bearing: spec.heading, pitch: spec.pitch_deg),
                   centre: spec.center, heading: spec.heading, pitch: spec.pitch_deg,
-                  scale: across * sqrt(cos(spec.pitch_deg * .pi / 180)))
+                  scale: across * sqrt(cos(spec.pitch_deg * .pi / 180)), focus: focus)
     }
 }
 
@@ -154,22 +165,46 @@ final class SnapshotChain {
 
     /// MapKit's camera isn't Mapbox's, so the picture is measured, and taken once more from the
     /// distance that gives the wanted scale if it came out more than a tenth off.
+    ///
+    /// MapKit always looks at the middle of its picture. For a `focus`, the camera then moves
+    /// back along the heading, keeping its height and tilt, by as far as the ground beyond the
+    /// centre that the picture shows at the focus: moved that way, the centre lands there. The
+    /// centre is then a little further away, so its scale comes out a little smaller.
     private func flyover(_ camera: SnapshotCamera) async throws -> GroundSnapshot {
-        // Mapbox's camera stands 1.5 view heights from the centre: a first guess for MapKit's.
-        var distance = 1.5 * camera.size.height / camera.acrossScale
-        var made = try await flyoverSnapshot(camera, distance: distance)
+        // Mapbox's camera stands 1.5 view heights from the centre: a first guess for MapKit's
+        // (around a focus, the heights of a view with the focus in its middle).
+        let frame = camera.focus.map { 2 * min($0.y, camera.size.height - $0.y) } ?? camera.size.height
+        var distance = 1.5 * frame / camera.acrossScale
+        var made = try await flyoverSnapshot(camera, looking: camera.centre, distance: distance)
         let off = Self.scale(made.project, at: camera.centre) / camera.scale
         if off.isFinite, off > 0, off < 0.9 || off > 1.1 {
             distance *= off
-            made = try await flyoverSnapshot(camera, distance: distance)
+            made = try await flyoverSnapshot(camera, looking: camera.centre, distance: distance)
+        }
+        if let focus = camera.focus, let back = Self.groundBeyond(camera, in: made.project, showingAt: focus.y) {
+            made = try await flyoverSnapshot(camera, looking: Geo.destination(from: camera.centre, bearing: camera.heading + 180, distance: back),
+                                             distance: distance)
         }
         return made
     }
 
-    private func flyoverSnapshot(_ camera: SnapshotCamera, distance: Double) async throws -> GroundSnapshot {
+    /// How far beyond the centre, along the heading, lies the ground a picture shows at height
+    /// `y` (above its middle); nil if it shows none there.
+    private static func groundBeyond(_ camera: SnapshotCamera, in project: (LatLon) -> CGPoint, showingAt y: CGFloat) -> Double? {
+        func height(_ t: Double) -> CGFloat { project(Geo.destination(from: camera.centre, bearing: camera.heading, distance: t)).y }
+        var low = 0.0, high = 2_000.0
+        guard y < camera.size.height / 2, height(high) < y else { return nil }
+        for _ in 0 ..< 30 {
+            let mid = (low + high) / 2
+            if height(mid) > y { low = mid } else { high = mid }
+        }
+        return (low + high) / 2
+    }
+
+    private func flyoverSnapshot(_ camera: SnapshotCamera, looking at: LatLon, distance: Double) async throws -> GroundSnapshot {
         let options = MKMapSnapshotter.Options()
         options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
-        options.camera = MKMapCamera(lookingAtCenter: camera.centre.coordinate, fromDistance: distance,
+        options.camera = MKMapCamera(lookingAtCenter: at.coordinate, fromDistance: distance,
                                      pitch: camera.pitch, heading: camera.heading)
         options.size = camera.size
         options.traitCollection = UITraitCollection(displayScale: camera.pixelScale)
@@ -233,7 +268,7 @@ final class SnapshotChain {
     /// The ground seen from straight above, heading-up, at the camera's scale across the view.
     private func plain(_ camera: SnapshotCamera) -> GroundSnapshot {
         let size = camera.size, k = camera.acrossScale
-        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+        let centre = camera.focus ?? CGPoint(x: size.width / 2, y: size.height / 2)
         let project: (LatLon) -> CGPoint = { p in
             let d = Geo.distance(camera.centre, p), b = (Geo.bearing(from: camera.centre, to: p) - camera.heading) * .pi / 180
             return CGPoint(x: centre.x + sin(b) * d * k, y: centre.y - cos(b) * d * k)

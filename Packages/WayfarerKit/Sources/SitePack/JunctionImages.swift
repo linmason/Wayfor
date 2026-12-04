@@ -5,8 +5,12 @@ import GeoKit
 public enum ImageVariant: String, Sendable, Codable, CaseIterable {
     /// Round bubble for the overview.
     case bubble
-    /// Full-width strip for the next turns and compass mode's preview sheet.
+    /// Full-width strip for the next turns.
     case strip
+    /// Compass mode's preview sheet: the strip's picture carried on downwards, towards the walker,
+    /// at the same scale with the junction in the same place, so pulling the sheet down uncovers
+    /// more ground instead of zooming in (T3, Mason 4 Dec).
+    case sheet
     /// Smaller square for the lock screen, with any alternative in navy and its extra minutes.
     case lock
 }

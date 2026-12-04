@@ -27,15 +27,21 @@ final class JunctionImageStore {
 
     /// Pixel sizes. The bubble uses the pack's `snapshot.size_px`; the strip is the full width
     /// of a phone screen; the lock image is half the bubble until spike #2 sets the largest size
-    /// a Live Activity shows.
-    static func size(_ variant: ImageVariant, settings: SiteSettings) -> CGSize {
+    /// a Live Activity shows. The sheet picture is the strip carried on downwards (`sheetJunction`).
+    nonisolated static func size(_ variant: ImageVariant, settings: SiteSettings) -> CGSize {
         let s = CGFloat(settings.snapshot.size_px)
         switch variant {
         case .bubble: return CGSize(width: s, height: s)
         case .strip: return CGSize(width: s * 2, height: s * 0.8)
+        case .sheet: return CGSize(width: s * 2, height: s * 1.3)
         case .lock: return CGSize(width: s / 2, height: s / 2)
         }
     }
+
+    /// Where the junction is in the sheet picture, as shares of its size: where the strip has it
+    /// (the middle of its top 0.8 s), so the strip is the sheet picture's top, at the same scale.
+    /// Pulled all the way down on the study phone, the sheet uncovers it to just above the walker.
+    nonisolated static let sheetJunction = CGPoint(x: 0.5, y: 0.4 / 1.3)
 
     private(set) var progress: Double?
     private(set) var current: String?
@@ -109,8 +115,8 @@ final class JunctionImageStore {
 
     var isRendering: Bool { progress != nil }
 
-    /// Renders every junction of a pack. Each one is a square snapshot (bubble and lock) and a
-    /// wide one (strip), unless the pack overrides it. The overview's imagery is taken while
+    /// Renders every junction of a pack. Each one is a square snapshot (bubble and lock), a wide
+    /// one (strip) and a tall one (the preview sheet), unless the pack overrides it. The overview's imagery is taken while
     /// walking, one picture per stage (`StageImagery`).
     func render(_ item: PackStore.Installed) async {
         guard let pack = item.pack, !isRendering else { return }
@@ -139,7 +145,9 @@ final class JunctionImageStore {
         // A hand-made override replaces snapshot and overlay.
         if let override = UIImage(contentsOfFile: item.packURL.appending(path: spec.overridePath).path) {
             for variant in spec.variants {
-                var image = OverlayPainter.fill(override, size: Self.size(variant, settings: settings))
+                // The sheet keeps the override's middle where its junction goes.
+                var image = OverlayPainter.fill(override, size: Self.size(variant, settings: settings),
+                                                centre: variant == .sheet ? Self.sheetJunction : CGPoint(x: 0.5, y: 0.5))
                 if variant == .bubble { image = OverlayPainter.circle(image) }
                 try write(image, spec: spec, variant: variant, sha: item.sha256)
             }
@@ -150,12 +158,19 @@ final class JunctionImageStore {
             try write(OverlayPainter.circle(OverlayPainter.paint(square, spec: spec, variant: .bubble)), spec: spec, variant: .bubble, sha: item.sha256)
             return Entry(source: square.source, override: false, note: square.note)
         }
-        let wide = try await base(spec, size: Self.size(.strip, settings: settings))
+        let stripSize = Self.size(.strip, settings: settings), sheetSize = Self.size(.sheet, settings: settings)
+        let wide = try await base(spec, size: stripSize)
+        let tall = try await snapshots.take(SnapshotCamera(junction: spec, size: sheetSize, like: stripSize,
+                                                           focus: CGPoint(x: sheetSize.width * Self.sheetJunction.x, y: sheetSize.height * Self.sheetJunction.y)))
         try write(OverlayPainter.circle(OverlayPainter.paint(square, spec: spec, variant: .bubble)), spec: spec, variant: .bubble, sha: item.sha256)
         try write(OverlayPainter.paint(wide, spec: spec, variant: .strip), spec: spec, variant: .strip, sha: item.sha256)
+        // Lines as wide as the strip's, and the chevron where the strip shows it, so nothing
+        // changes as the sheet becomes the strip.
+        let stripPart = CGRect(x: 0, y: sheetSize.height * Self.sheetJunction.y - stripSize.height / 2, width: sheetSize.width, height: stripSize.height)
+        try write(OverlayPainter.paint(tall, spec: spec, variant: .sheet, like: stripPart), spec: spec, variant: .sheet, sha: item.sha256)
         let lockScale = Self.size(.lock, settings: settings).width / square.image.size.width
         try write(OverlayPainter.paint(square, spec: spec, variant: .lock, scale: lockScale), spec: spec, variant: .lock, sha: item.sha256)
-        return Entry(source: max(square.source, wide.source), override: false, note: square.note ?? wide.note)
+        return Entry(source: max(square.source, wide.source, tall.source), override: false, note: square.note ?? wide.note ?? tall.note)
     }
 
     /// The junction from its camera, down the whole chain: without imagery it is drawn on the

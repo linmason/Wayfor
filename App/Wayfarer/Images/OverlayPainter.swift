@@ -10,11 +10,15 @@ enum OverlayPainter {
     static let lightBlue = UIColor(red: 0.56, green: 0.77, blue: 1.0, alpha: 1)
     static let navy = UIColor(red: 0.11, green: 0.17, blue: 0.42, alpha: 1)
 
-    static func paint(_ base: GroundSnapshot, spec: JunctionImageSpec, variant: ImageVariant, scale: CGFloat = 1) -> UIImage {
+    /// `like`: the part of the picture to size the lines by and whose stretch of the exit carries
+    /// the chevron (in `base`'s points), so the sheet picture matches the strip it carries on; the
+    /// whole picture if nil.
+    static func paint(_ base: GroundSnapshot, spec: JunctionImageSpec, variant: ImageVariant, scale: CGFloat = 1,
+                      like part: CGRect? = nil) -> UIImage {
         let size = CGSize(width: base.image.size.width * scale, height: base.image.size.height * scale)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let unit = min(size.width, size.height) / 100
+        let unit = part.map { min($0.width, $0.height) * scale / 100 } ?? min(size.width, size.height) / 100
         func point(_ p: LatLon) -> CGPoint {
             let q = base.project(p)
             return CGPoint(x: q.x * scale, y: q.y * scale)
@@ -47,7 +51,11 @@ enum OverlayPainter {
             let exit = onPicture(spec.exit)
             for line in [approach, exit] { stroke(cg, line, color: blue, width: unit * 3.4, dash: nil, part: .casing) }
             for line in [approach, exit] { stroke(cg, line, color: blue, width: unit * 3.4, dash: nil, part: .line) }
-            if let at = along(exit, fraction: 0.5) { chevron(cg, at: at.point, angle: at.angle, unit: unit) }
+            let shown = part.map { r in
+                exit.isEmpty ? [] : clip(densify(spec.exit).map(point), to: CGRect(x: r.minX * scale, y: r.minY * scale,
+                                                                                    width: r.width * scale, height: r.height * scale))
+            } ?? exit
+            if let at = along(shown, fraction: 0.5) { chevron(cg, at: at.point, angle: at.angle, unit: unit) }
         }
     }
 
@@ -157,14 +165,17 @@ enum OverlayPainter {
         }
     }
 
-    /// Scales and crops an image to fill `size`.
-    static func fill(_ image: UIImage, size: CGSize) -> UIImage {
+    /// Scales and crops an image to fill `size`, its middle at `centre` (shares of `size`).
+    static func fill(_ image: UIImage, size: CGSize, centre: CGPoint = CGPoint(x: 0.5, y: 0.5)) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let scale = max(size.width / image.size.width, size.height / image.size.height)
+        // Far enough out on every side of the centre.
+        let half = CGSize(width: max(centre.x, 1 - centre.x) * size.width, height: max(centre.y, 1 - centre.y) * size.height)
+        let scale = max(2 * half.width / image.size.width, 2 * half.height / image.size.height)
         let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2, width: drawn.width, height: drawn.height))
+            image.draw(in: CGRect(x: centre.x * size.width - drawn.width / 2, y: centre.y * size.height - drawn.height / 2,
+                                  width: drawn.width, height: drawn.height))
         }
     }
 }

@@ -203,6 +203,6 @@ The report also lists each leg's length, decision points with turn direction, al
 These sit beside the pack in the app's container and never go back into the pack:
 
 - `areas.json`: parks, water and busy polygons read once from Mapbox Streets v8 (spec §6.2 B2).
-- `AppGroup/Images/<packSHA>/<routeLeg>-<DP>-{bubble,strip,lock}.png`: junction images (spec §6.3).
-- `checks.json`: which junctions the researcher has ticked in the preview. One tick covers a junction's three variants, which the preview shows together.
-- The images themselves live in `AppGroup/Images/<packSHA>/`, beside a `manifest.json` recording which images have real imagery, which are overrides, and which fell back to the plain "No imagery" backdrop.
+- `AppGroup/Images/<packSHA>/<routeLeg>-<DP>-{bubble,strip,sheet,lock}.png`: junction images (spec §6.3).
+- `checks.json`: which junctions the researcher has ticked in the preview. One tick covers a junction's four variants, which the preview shows together.
+- The images themselves live in `AppGroup/Images/<packSHA>/`, beside a `manifest.json` recording where each junction's pictures came from (Flyover, Mapbox Satellite, the base map or the plain "No imagery" backdrop) and which are overrides.

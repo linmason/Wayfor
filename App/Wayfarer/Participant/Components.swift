@@ -115,3 +115,41 @@ struct KeyedJunctionImage: View {
         }
     }
 }
+
+/// Compass mode's preview picture, placed by its junction: the sheet picture, which carries the
+/// strip on downwards at the same scale (`JunctionImageStore.sheetJunction`), with the strip
+/// fading in over it at the end of the pull. Before a pack has sheet pictures, the strip stands
+/// in alone. Positions are in this view's own space.
+struct PreviewPicture: View {
+    @Environment(StudyModel.self) private var study
+    let key: String?
+    let sha: String
+    /// Where the junction goes, and points per picture pixel (the strip's and the sheet's are equal).
+    let junction: CGPoint
+    let scale: CGFloat
+    /// How far the strip has faded in over the sheet picture.
+    var strip: CGFloat = 0
+
+    var body: some View {
+        let sheetImage = key.flatMap { study.images.image(key: $0, variant: .sheet, sha: sha) }
+        let stripImage = key.flatMap { study.images.image(key: $0, variant: .strip, sha: sha) }
+        ZStack {
+            if sheetImage == nil, stripImage == nil {
+                Rectangle().fill(Palette.alternative)
+            }
+            if let sheetImage {
+                placed(sheetImage, junctionAt: JunctionImageStore.sheetJunction)
+            }
+            if let stripImage, sheetImage == nil || strip > 0 {
+                placed(stripImage, junctionAt: CGPoint(x: 0.5, y: 0.5)).opacity(sheetImage == nil ? 1 : strip)
+            }
+        }
+    }
+
+    private func placed(_ image: UIImage, junctionAt share: CGPoint) -> some View {
+        let w = image.size.width * scale, h = image.size.height * scale
+        return Image(uiImage: image).resizable()
+            .frame(width: w, height: h)
+            .position(x: junction.x + (0.5 - share.x) * w, y: junction.y + (0.5 - share.y) * h)
+    }
+}

@@ -148,6 +148,8 @@ struct RenderPreviewView: View {
                             JunctionImage(sha: item.sha256, spec: spec, variant: .lock).frame(width: 110, height: 110)
                         }
                         JunctionImage(sha: item.sha256, spec: spec, variant: .strip).frame(maxWidth: .infinity)
+                        // What compass mode's preview sheet uncovers as it is pulled down.
+                        JunctionImage(sha: item.sha256, spec: spec, variant: .sheet).frame(maxWidth: .infinity)
                         PlainLegMap(leg: pack.legs[spec.routeLeg], highlight: spec.key, routeLeg: spec.routeLeg)
                             .frame(height: 260)
                             .clipShape(RoundedRectangle(cornerRadius: 10))

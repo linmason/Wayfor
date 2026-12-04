@@ -16,8 +16,21 @@ nonisolated struct CompassGeometry {
     var outerRadius: CGFloat { innerRadius + bandWidth }
     var walkerRadius: CGFloat { size.width * 0.30 }
 
-    /// Where the sheet reaches lowest, at the screen's sides: its picture fills down to here.
+    /// Where the sheet reaches lowest, at the screen's sides: its picture's strip part fills down to here.
     var sheetBottom: CGFloat { sheetEdge(x: 0, flatten: 0) }
+
+    /// Where the sheet puts its turn's junction: the middle of the strip part.
+    var previewJunction: CGPoint { CGPoint(x: size.width / 2, y: sheetBottom / 2) }
+
+    /// The sheet's points per picture pixel: the strip part as tall as the sheet at its sides.
+    func previewScale(settings: SiteSettings) -> CGFloat {
+        sheetBottom / JunctionImageStore.size(.strip, settings: settings).height
+    }
+
+    /// Where the sheet picture ends below the ring, once the pull has uncovered it.
+    func previewReach(settings: SiteSettings) -> CGFloat {
+        previewJunction.y + (1 - JunctionImageStore.sheetJunction.y) * JunctionImageStore.size(.sheet, settings: settings).height * previewScale(settings: settings)
+    }
 
     /// The sheet's lower edge at x: the top of the outer ring, straightening as `flatten` goes to 1.
     func sheetEdge(x: CGFloat, flatten: CGFloat) -> CGFloat {
@@ -254,9 +267,11 @@ struct PreviewSheet: View {
         let preview = model.nav.flatMap { CompassPlan.previewTurn(leg: model.leg, state: $0, settings: model.settings, walker: model.walker) }
         let shape = SheetShape(geometry: g, flatten: flatten)
         ZStack(alignment: .topLeading) {
-            // The turn's strip framed to the sheet, so its junction and route show above the ring.
-            KeyedJunctionImage(key: preview.map { "\(model.leg.key)-\($0.point.name)" }, variant: .strip, sha: model.runner.packSHA)
-                .frame(width: g.size.width, height: g.sheetBottom)
+            // The turn's picture framed to the sheet, so its junction and route show above the ring.
+            // The picture carries on under the ring, for the pull to uncover (T3).
+            PreviewPicture(key: preview.map { "\(model.leg.key)-\($0.point.name)" }, sha: model.runner.packSHA,
+                           junction: g.previewJunction, scale: g.previewScale(settings: model.settings))
+                .frame(width: g.size.width, height: g.size.height)
                 .clipShape(shape)
             // Frosted glass along the edge, and the grab bar.
             Rectangle().fill(.ultraThinMaterial)
