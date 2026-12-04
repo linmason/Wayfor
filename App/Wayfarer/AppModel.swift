@@ -60,8 +60,12 @@ final class AppModel {
             }
         }
         switch launch.renderer {
-        case .plain: study.images.renderer = PlainBackdropRenderer(reason: "-WFRenderer plain")
-        case .mapbox: study.images.renderer = MapboxBackdropRenderer(reason: "-WFRenderer mapbox")
+        case .plain:
+            study.images.renderer = PlainBackdropRenderer(reason: "-WFRenderer plain")
+            study.stageImagery.mode = .none
+        case .mapbox:
+            study.images.renderer = MapboxBackdropRenderer(reason: "-WFRenderer mapbox")
+            study.stageImagery.mode = .satellite
         case nil: break
         }
         if let pack = launch.installPack {

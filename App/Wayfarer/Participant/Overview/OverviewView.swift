@@ -16,19 +16,19 @@ struct OverviewView: View {
         GeometryReader { geo in
             let nav = model.nav
             let bubbles = nav.map { OverviewPlan.bubbles(leg: model.leg, state: $0, settings: model.settings) } ?? []
+            let screen = CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+                                height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
             ZStack(alignment: .top) {
-                OverviewMapView(model: model, projection: projection, capsules: study.capsules,
+                OverviewMapView(model: model, projection: projection, imagery: study.stageImagery,
                                 padding: Self.mapPadding(safe: geo.safeAreaInsets))
                     .ignoresSafeArea()
 
-                // In the map's own coordinates (full screen): area type words (V0.2), bubbles, walker.
+                // In the map's own coordinates (full screen): area type words (V0.2), windows, route, walker.
                 ZStack {
-                    // Runs of overlapping turns show as one capsule magnifier (Mason, 3 Dec).
+                    // Runs of touching turns show as one capsule (Mason, 3 Dec).
                     let lives = capsules(bubbles)
                     // Bubbles and their pills are placed first, so area words can step aside for them.
-                    let placed = place(bubbles, capsules: lives,
-                                       screen: CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
-                                                      height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom))
+                    let placed = place(bubbles, capsules: lives, screen: screen)
                     // Area words stay clear of the top bar and of the attribution along the bottom.
                     let wordBand = (geo.safeAreaInsets.top + 8 + 44 + 16) ... (geo.size.height + geo.safeAreaInsets.top - 30)
                     ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
@@ -41,8 +41,8 @@ struct OverviewView: View {
                                 .accessibilityLabel("\(Words.areaWord(label.kind)) area")
                         }
                     }
-                    // Bubbles in layers, so overlapping ones fuse (Mason, 2 Dec): every ring under
-                    // every picture, then the pills, placed outside the fused shapes.
+                    // Every ring under the imagery: where windows overlap, the imagery covers the
+                    // rings between them and they read as one shape (Mason, 2 Dec).
                     ZStack {
                         ForEach(placed.reversed()) { item in
                             if item.capsule == nil { BubbleRing(bubble: item.bubble).position(item.point) }
@@ -53,23 +53,28 @@ struct OverviewView: View {
                     .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                    // The windows: the stage's imagery at 1×, continuous with the map (Mason, 4 Dec).
+                    StageImageryLayer(projection: projection, windows: windows(placed, capsules: lives))
+                    // The route and alternatives over map and imagery alike, at one width.
+                    if let nav {
+                        RouteLines(leg: model.leg, nav: nav, projection: projection,
+                                   turns: placed.filter { $0.bubble.window && $0.bubble.isDecision }.map { ($0.id, $0.bubble.diameter / 2) })
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     ForEach(placed.reversed()) { item in
                         if let i = item.capsule {
-                            // A capsule is drawn once, in its first turn's place.
+                            // A capsule takes taps once, in its first turn's place.
                             if lives[i].capsule.members.first == item.id {
                                 let members = placed.filter { $0.capsule == i }
-                                CapsuleFace(live: lives[i], projection: projection, bubbles: members.map(\.bubble), sha: model.runner.packSHA)
-                                    .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel(members.map(\.bubble.accessibilityLabel).joined(separator: ", then "))
-                                    .accessibilityAddTraits(.isButton)
-                                    .accessibilityIdentifier("bubble.\(item.id)")
+                                CapsuleTarget(live: lives[i], bubbles: members.map(\.bubble))
                                     .onTapGesture { open(item.bubble) }
                                     .onChange(of: projection.version, initial: true) {
                                         for member in members { record(member.bubble, at: member.point) }
                                     }
                             }
                         } else {
-                            BubbleView(bubble: item.bubble, sha: model.runner.packSHA, local: localView(at: item.bubble.coordinate))
+                            BubbleView(bubble: item.bubble)
                                 .position(item.point)
                                 .onTapGesture { open(item.bubble) }
                                 .onChange(of: projection.version, initial: true) { record(item.bubble, at: item.point) }
@@ -122,6 +127,8 @@ struct OverviewView: View {
                 let path = model.leg.path(nav.activePath) ?? model.leg.main
                 labels = AreaLabels.pick(areas, near: [path] + model.leg.alternatives.map(\.line), within: 120, spacing: 260, perKind: 2)
             }
+            .onChange(of: projection.version, initial: true) { recordLook(bubbles) }
+            .onChange(of: study.stageImagery.generation) { recordLook(bubbles) }
             .onAppear { _ = geo.size }
         }
     }
@@ -142,33 +149,41 @@ struct OverviewView: View {
         model.begin(to: .nextTurns, via: .tap)
     }
 
-    /// The capsules planned at the last reframe whose turns are all still shown, laid out where
-    /// the map puts their turns now.
+    /// The capsules planned at the last reframe, laid out where the map puts their turns now. A
+    /// turn reached drops out; one left alone is a plain window again.
     private func capsules(_ bubbles: [Bubble]) -> [LiveCapsule] {
-        var points: [String: CGPoint] = [:]
-        for bubble in bubbles where bubble.image != nil {
-            if case .decision = bubble.kind, let p = projection.point(bubble.coordinate) { points[bubble.id] = p }
+        let windows = Dictionary(bubbles.filter { $0.window && $0.isDecision }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return projection.groups.compactMap { group in
+            let members = group.compactMap { id -> CapsulePlan.Member? in
+                guard let bubble = windows[id], let p = projection.point(bubble.coordinate) else { return nil }
+                return CapsulePlan.Member(id: id, point: .init(x: p.x, y: p.y), diameter: bubble.diameter)
+            }
+            return CapsulePlan.capsule(members).map(LiveCapsule.init)
         }
-        return projection.capsules.compactMap { LiveCapsule($0, points: points) }
+    }
+
+    /// The windows' outlines on screen, for the imagery's mask.
+    private func windows(_ placed: [PlacedBubble], capsules: [LiveCapsule]) -> [WindowOutline] {
+        placed.filter { $0.bubble.window && $0.capsule == nil }.map { .circle(centre: $0.point, radius: $0.bubble.diameter / 2) }
+            + capsules.map { .stadium(start: $0.start, end: $0.end, radius: $0.radius) }
     }
 
     /// Each bubble's place on screen and its pill's, clear of every bubble and capsule
-    /// (`PillPlacement`). A capsule's turns sit where its zoom puts them.
+    /// (`PillPlacement`).
     private func place(_ bubbles: [Bubble], capsules: [LiveCapsule], screen: CGSize) -> [PlacedBubble] {
         var inside: [String: Int] = [:]
         for (i, live) in capsules.enumerated() { for id in live.capsule.members { inside[id] = i } }
         let onScreen: [PlacedBubble] = bubbles.compactMap { b in
-            if let i = inside[b.id], let p = capsules[i].position(b.id) {
-                return PlacedBubble(bubble: b, point: p, capsule: i, radius: capsules[i].radius)
-            }
-            return projection.point(b.coordinate).map { PlacedBubble(bubble: b, point: $0, radius: b.diameter / 2) }
+            guard let p = projection.point(b.coordinate) else { return nil }
+            if let i = inside[b.id] { return PlacedBubble(bubble: b, point: p, capsule: i, radius: capsules[i].radius) }
+            return PlacedBubble(bubble: b, point: p, radius: b.diameter / 2)
         }
         var discs = onScreen.map { PillPlacement.Disc(x: $0.point.x, y: $0.point.y, r: $0.radius + BubbleRing.width) }
         var sizes = onScreen.map { BubblePill.size(for: $0.bubble) }
         // The stretches between a capsule's turns keep pills off too.
         for live in capsules {
-            for filler in CapsulePlan.discs(live.capsule) where filler.id == nil {
-                discs.append(PillPlacement.Disc(x: filler.disc.x, y: filler.disc.y, r: filler.disc.r + BubbleRing.width))
+            for disc in CapsulePlan.discs(live.capsule) {
+                discs.append(PillPlacement.Disc(x: disc.x, y: disc.y, r: disc.r + BubbleRing.width))
                 sizes.append(nil)
             }
         }
@@ -193,18 +208,22 @@ struct OverviewView: View {
         }
     }
 
-    /// The bubble's circle on screen and its picture, for the bubble-to-strip morph (T2).
+    /// The bubble's circle on screen, for the bubble-to-strip morph (T2).
     private func record(_ bubble: Bubble, at p: CGPoint) {
         let d = bubble.diameter
         model.bubbleFrames[bubble.id] = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
-        model.bubbleLooks[bubble.id] = bubble.image.map { BubbleLook(image: $0, local: localView(at: bubble.coordinate)) }
     }
 
-    /// The map's view at a junction: where points 5 m east and north of it land on screen.
-    private func localView(at c: LatLon) -> LocalView? {
-        guard let p = projection.point(c), let e = projection.point(Geo.destination(from: c, bearing: 90, distance: 5)),
-              let n = projection.point(Geo.destination(from: c, bearing: 0, distance: 5)) else { return nil }
-        return LocalView(at: p, east: e, north: n)
+    /// What the windows show, so the morph to the next turns starts from it (T2).
+    private func recordLook(_ bubbles: [Bubble]) {
+        let windows = Set(bubbles.filter(\.window).map(\.id))
+        for key in projection.stages.reversed() {
+            if let picture = study.stageImagery.picture(key), let h = picture.homography(projection.point) {
+                model.overviewLook = OverviewLook(image: picture.image, transform: h.projection, windows: windows)
+                return
+            }
+        }
+        model.overviewLook = nil
     }
 }
 
@@ -219,29 +238,33 @@ struct PlacedBubble: Identifiable {
     var id: String { bubble.id }
 }
 
-/// A bubble's white and blue (or dashed) ring, drawn under every bubble's picture: where bubbles
-/// overlap, the pictures cover the rings between them and the group reads as one fused shape.
+/// A bubble's white and blue (or dashed) ring, drawn under the imagery: where windows overlap,
+/// the imagery covers the rings between them and the group reads as one shape. A window's ring
+/// is only a ring, so with no imagery the window shows the base map through it.
 struct BubbleRing: View {
     let bubble: Bubble
     /// How far the widest ring reaches beyond the circle.
     static let width: Double = 4.5
 
+    /// The blue ring's width: the next turn's is wider.
+    static func blue(radius: CGFloat) -> CGFloat { radius >= 66 ? 2.5 : 1.5 }
+
     var body: some View {
         let d = bubble.diameter
         switch bubble.kind {
-        case .decision where bubble.image == nil:
+        case .decision where !bubble.window:
             Circle().fill(.white).frame(width: d + 4, height: d + 4)
         case .decision:
-            // White next to the picture, then the route's blue; the next turn's is wider.
-            let blue: CGFloat = d >= 132 ? 4 : 2
+            // White next to the imagery, then the route's blue.
+            let blue = Self.blue(radius: d / 2)
             ZStack {
-                Circle().fill(Palette.route).frame(width: d + 4 + blue, height: d + 4 + blue)
-                Circle().fill(.white).frame(width: d + 3, height: d + 3)
+                Circle().stroke(Palette.route, lineWidth: blue).frame(width: d + 3 + blue, height: d + 3 + blue)
+                Circle().stroke(.white, lineWidth: 1.5).frame(width: d + 1.5, height: d + 1.5)
             }
         case .alternative:
             // Dashed as well as light blue (V0.2).
             ZStack {
-                Circle().fill(.white).frame(width: d + 3, height: d + 3)
+                Circle().stroke(.white, lineWidth: 1.5).frame(width: d + 1.5, height: d + 1.5)
                 Circle().stroke(Palette.alternative, style: StrokeStyle(lineWidth: 3, dash: [6, 4])).frame(width: d + 6, height: d + 6)
             }
         case .destination:
@@ -260,7 +283,7 @@ struct BubblePill: View {
         switch bubble.kind {
         case .decision(let turn):
             // Every turn shows its direction: in the pill, or inside a solid bubble.
-            MinutesPill(minutes: bubble.minutes, turn: bubble.image == nil ? nil : turn).fixedSize()
+            MinutesPill(minutes: bubble.minutes, turn: bubble.window ? turn : nil).fixedSize()
         case .alternative(_, let extra):
             MinutesPill(minutes: nil, extra: extra).fixedSize()
         case .destination:
@@ -273,7 +296,7 @@ struct BubblePill: View {
     /// The pill's size, from its font, for placing it before it is drawn; nil without a pill.
     static func size(for bubble: Bubble) -> (width: Double, height: Double)? {
         switch bubble.kind {
-        case .decision: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: bubble.image != nil)
+        case .decision: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: bubble.window)
         case .alternative(_, let extra): MinutesPill.size(text: "+\(extra) min", icon: false)
         case .destination: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: true)
         case .place: nil
@@ -281,37 +304,29 @@ struct BubblePill: View {
     }
 }
 
-/// One overview bubble's face (V1.3): its picture, solid circle or flag. Its ring and pill are
-/// drawn in their own layers (`BubbleRing`, `BubblePill`).
+/// One overview bubble (V1.3): a window onto the imagery takes taps here and shows through
+/// `StageImageryLayer`; a solid bubble draws its circle or flag. Rings and pills are drawn in
+/// their own layers (`BubbleRing`, `BubblePill`).
 struct BubbleView: View {
     let bubble: Bubble
-    let sha: String
-    /// The map's view at the bubble, which its picture is bent to.
-    var local: LocalView?
 
     /// The circle is centred on the junction.
     var body: some View {
         face
             .contentShape(Circle())
             .accessibilityElement(children: .ignore)
-        .accessibilityLabel(bubble.accessibilityLabel)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("bubble.\(bubble.id)")
-    }
-
-    /// The junction picture, bent to the map around the bubble.
-    @ViewBuilder private var picture: some View {
-        if let image = bubble.image {
-            BubblePicture(look: BubbleLook(image: image, local: local), sha: sha)
-        } else {
-            Rectangle().fill(Palette.alternative)
-        }
+            .accessibilityLabel(bubble.accessibilityLabel)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("bubble.\(bubble.id)")
     }
 
     @ViewBuilder private var face: some View {
         let d = bubble.diameter
         switch bubble.kind {
-        case .decision(let turn) where bubble.imageKey == nil:
+        case .decision where bubble.window, .alternative where bubble.window:
+            // The imagery shows through from below; this only takes the taps.
+            Circle().fill(.white.opacity(0.001)).frame(width: d, height: d)
+        case .decision(let turn):
             // Turns beyond the next four (V1.3): a small blue circle with the turn arrow, as well
             // as colour (V0.2).
             Image(systemName: turnSymbol(turn))
@@ -319,10 +334,8 @@ struct BubbleView: View {
                 .foregroundStyle(.white)
                 .frame(width: d, height: d)
                 .background(Circle().fill(Palette.route))
-        case .decision, .alternative:
-            picture
-                .frame(width: d, height: d)
-                .clipShape(Circle())
+        case .alternative:
+            Circle().fill(Palette.alternative).frame(width: d, height: d)
         case .destination:
             // A flag shape as well as red (V0.2).
             Image(systemName: "flag.checkered")
@@ -338,6 +351,180 @@ struct BubbleView: View {
                 .background(Circle().fill(Palette.place))
                 .overlay(Circle().stroke(.white, lineWidth: 2))
         }
+    }
+}
+
+extension Bubble {
+    var isDecision: Bool {
+        if case .decision = kind { true } else { false }
+    }
+}
+
+/// A window's outline on the map: a turn's or an alternative's circle, or a capsule.
+nonisolated enum WindowOutline: Equatable {
+    case circle(centre: CGPoint, radius: CGFloat)
+    case stadium(start: CGPoint, end: CGPoint, radius: CGFloat)
+}
+
+/// Every window's outline as one shape, in the map's coordinates. All turn the same way, so
+/// where they overlap the shape is their union.
+nonisolated struct WindowsShape: Shape {
+    let windows: [WindowOutline]
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        for window in windows {
+            switch window {
+            case .circle(let c, let r):
+                p.move(to: CGPoint(x: c.x + r, y: c.y))
+                p.addArc(center: c, radius: r, startAngle: .zero, endAngle: .degrees(360), clockwise: false)
+                p.closeSubpath()
+            case .stadium(let a, let b, let r):
+                p.addPath(Stadium(start: a, end: b, radius: r).path(in: rect))
+            }
+        }
+        return p
+    }
+}
+
+/// The stage's imagery through the windows (V1.3, Mason 4 Dec): one picture for the whole view,
+/// mapped onto the map through its ground points so it moves with the map as it eases, and shown
+/// only inside the windows. It fades in when it is ready; until then the windows show the map.
+struct StageImageryLayer: View {
+    @Environment(StudyModel.self) private var study
+    let projection: MapProjection
+    let windows: [WindowOutline]
+
+    private struct Shown: Identifiable {
+        let id: String
+        let picture: StageImagery.Picture
+        let homography: Homography
+    }
+
+    var body: some View {
+        let _ = study.stageImagery.generation
+        let shown = projection.stages.compactMap { key -> Shown? in
+            guard let picture = study.stageImagery.picture(key), let h = picture.homography(projection.point) else { return nil }
+            return Shown(id: key, picture: picture, homography: h)
+        }
+        // Filling the overlay, whose coordinates are the map's; the pictures hang from its corner
+        // without sizing it, so a picture never feeds back into the map's layout.
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(shown) { item in
+                        Image(uiImage: item.picture.image)
+                            .resizable()
+                            .frame(width: item.picture.image.size.width, height: item.picture.image.size.height)
+                            .projectionEffect(item.homography.projection)
+                            .transition(.opacity)
+                    }
+                }
+            }
+            .clipShape(WindowsShape(windows: windows))
+        .animation(.easeIn(duration: 0.4), value: shown.map(\.id))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The path being followed in blue and the alternatives still ahead dashed light blue, each on a
+/// white casing (V1.2), drawn over map and imagery alike so a line keeps its width as it passes
+/// through a window. Each turn showing as a window gets a white chevron just past it, pointing the
+/// way on.
+struct RouteLines: View {
+    let leg: RouteLeg
+    let nav: NavState
+    let projection: MapProjection
+    /// The turns showing as windows, with their window's radius.
+    let turns: [(id: String, radius: CGFloat)]
+
+    var body: some View {
+        let _ = projection.version
+        let path = leg.path(nav.activePath) ?? leg.main
+        let alternatives = leg.alternatives.filter { nav.alternativeMinutes[$0.id] != nil }.map { line($0.line.points) }
+        let route = line(path.points)
+        ZStack {
+            ForEach(alternatives.indices, id: \.self) { i in
+                alternatives[i].stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                alternatives[i].stroke(Palette.alternative, style: StrokeStyle(lineWidth: 5, lineCap: .butt, lineJoin: .round, dash: [8, 6]))
+            }
+            route.stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 11, lineCap: .round, lineJoin: .round))
+            route.stroke(Palette.route, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+            chevrons(path).stroke(.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+        }
+    }
+
+    /// The line on screen, broken where the map can't place a point.
+    private func line(_ points: [LatLon]) -> Path {
+        var p = Path()
+        var drawing = false
+        for c in points {
+            guard let q = projection.point(c), !(q.x == -1 && q.y == -1) else {
+                drawing = false
+                continue
+            }
+            if drawing { p.addLine(to: q) } else { p.move(to: q) }
+            drawing = true
+        }
+        return p
+    }
+
+    /// A chevron on the path halfway from each window's turn to its edge, pointing the way on.
+    private func chevrons(_ path: Polyline) -> Path {
+        var p = Path()
+        let points = leg.decisionPoints(onPath: nav.activePath)
+        for turn in turns {
+            guard let along = points.first(where: { $0.point.name == turn.id })?.along,
+                  let at = projection.point(path.point(at: along)) else { continue }
+            var previous = at
+            var s = along
+            while s < min(along + 200, path.length) {
+                s += 2
+                guard let q = projection.point(path.point(at: s)) else { break }
+                if hypot(q.x - at.x, q.y - at.y) >= turn.radius * 0.5 {
+                    let angle = atan2(q.y - previous.y, q.x - previous.x)
+                    let size: CGFloat = 4.5, spread = CGFloat.pi / 4
+                    let tip = CGPoint(x: q.x + size * 0.5 * cos(angle), y: q.y + size * 0.5 * sin(angle))
+                    p.move(to: CGPoint(x: tip.x - size * cos(angle - spread), y: tip.y - size * sin(angle - spread)))
+                    p.addLine(to: tip)
+                    p.addLine(to: CGPoint(x: tip.x - size * cos(angle + spread), y: tip.y - size * sin(angle + spread)))
+                    break
+                }
+                previous = q
+            }
+        }
+        return p
+    }
+}
+
+/// The overview's imagery as the windows show it, and which bubbles are windows, so the
+/// bubble-to-strip morph starts from what was on screen (T2).
+struct OverviewLook {
+    let image: UIImage
+    /// Picture points to the screen's.
+    let transform: ProjectionTransform
+    let windows: Set<String>
+}
+
+/// A window's imagery as it grows into its strip (T2): the ground at the window's centre stays in
+/// the middle and enlarges with it, while the strip's own picture fades in over it.
+struct WindowMorphPicture: View {
+    let look: OverviewLook
+    /// The window on screen, and the frame it has grown to.
+    let from: CGRect
+    let to: CGRect
+
+    var body: some View {
+        let k = sqrt(max(to.width * to.height, 1) / max(from.width * from.height, 1))
+        let place = CGAffineTransform(translationX: -from.midX, y: -from.midY)
+            .concatenating(CGAffineTransform(scaleX: k, y: k))
+            .concatenating(CGAffineTransform(translationX: to.width / 2, y: to.height / 2))
+        Image(uiImage: look.image)
+            .resizable()
+            .frame(width: look.image.size.width, height: look.image.size.height)
+            .projectionEffect(look.transform.concatenating(ProjectionTransform(place)))
+            .frame(width: to.width, height: to.height, alignment: .topLeading)
     }
 }
 

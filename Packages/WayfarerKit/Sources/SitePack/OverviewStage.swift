@@ -3,8 +3,8 @@ import GeoKit
 
 /// Which way the overview camera faces at a stage of the walk (V1.1): from the last decision point
 /// passed (or the start) towards the destination. It only changes when a point is passed or the
-/// path switches, so it is known in advance, and the overview bubbles can be rendered at import
-/// looking the same way as the map around them.
+/// path switches, so it is known in advance, and the overview's imagery for a stage can be fetched
+/// before the walker gets there.
 public struct OverviewStage: Sendable, Equatable {
     /// `start`, or the name of the decision point passed last.
     public var anchorName: String

@@ -66,13 +66,11 @@ final class JunctionImageStore {
         (try? JSONDecoder().decode([String: Entry].self, from: Data(contentsOf: folder(for: sha).appending(path: "manifest.json")))) ?? [:]
     }
 
-    /// Junctions with every image: their three variants and their overview bubble in every stage.
+    /// Junctions with every image.
     func renderedCount(for item: PackStore.Installed) -> Int {
-        let stages = Dictionary(grouping: item.stageBubbleSpecs, by: \.junction)
-        func exists(_ spec: JunctionImageSpec) -> Bool {
+        item.imageSpecs.filter { spec in
             spec.variants.allSatisfy { FileManager.default.fileExists(atPath: url(for: spec, variant: $0, sha: item.sha256).path) }
-        }
-        return item.imageSpecs.filter { exists($0) && (stages[$0.junction] ?? []).allSatisfy(exists) }.count
+        }.count
     }
 
     func status(for item: PackStore.Installed) -> String {
@@ -87,11 +85,11 @@ final class JunctionImageStore {
     var isRendering: Bool { progress != nil }
 
     /// Renders every junction of a pack. Each one is a square snapshot (bubble and lock) and a
-    /// wide one (strip), unless the pack overrides it; then the overview's bubbles, one square
-    /// snapshot per stage, looking the overview camera's way.
+    /// wide one (strip), unless the pack overrides it. The overview's imagery is taken while
+    /// walking, one picture per stage (`StageImagery`).
     func render(_ item: PackStore.Installed) async {
         guard let pack = item.pack, !isRendering else { return }
-        let specs = JunctionImagePlan.specs(for: pack) + JunctionImagePlan.stageBubbles(for: pack)
+        let specs = JunctionImagePlan.specs(for: pack)
         let folder = folder(for: item.sha256)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var manifest: [String: Entry] = [:]

@@ -24,8 +24,8 @@ final class ParticipantModel {
     private(set) var frameToken = 0
     /// Where each overview bubble sits on screen, for the bubble-to-strip morph (T2).
     var bubbleFrames: [String: CGRect] = [:]
-    /// Each bubble's picture and the map's view at it, so the morph starts from what was on screen.
-    var bubbleLooks: [String: BubbleLook] = [:]
+    /// What the overview's windows show, so the morph starts from what was on screen.
+    var overviewLook: OverviewLook?
     /// The compass ring and preview sheet on screen, for the ring-to-strip morph (T3).
     var ringFrame: CGRect = .zero
     var sheetFrame: CGRect = .zero

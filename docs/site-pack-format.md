@@ -138,7 +138,7 @@ Every setting is optional and falls back to the default shown. Values marked *pr
 
 **Added in Phase 4.**
 
-- `overviewPitch_deg`: the overview camera's tilt. Overview bubbles are rendered at it too, so they look at their junction from the same angle as the map around them.
+- `overviewPitch_deg`: the overview camera's tilt. The overview's imagery is taken from that camera, so its windows look at the ground from the same angle as the map around them.
 - `positionSmoothing_s`: the walker's dot follows the position smoothed over this many seconds. On the route it sits on the route and doesn't step back for GPS jitter; off the route it shows where the walker is.
 
 `site.json` may carry other keys, which are ignored. The dev packs add `attribution`.

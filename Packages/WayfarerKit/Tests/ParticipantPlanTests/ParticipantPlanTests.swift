@@ -27,13 +27,13 @@ struct OverviewPlanTests {
         let bubbles = OverviewPlan.bubbles(leg: leg, state: s, settings: pack.settings)
         #expect(bubbles.map(\.id) == ["DP1", "DP2", "DP3", "alt-park", "place-Cafe", "destination"])
         #expect(bubbles.prefix(3).map(\.diameter) == [132, 84, 84])
-        #expect(bubbles[0].imageKey == "A-out-DP1@start")
-        #expect(bubbles[0].image?.fallback.key == "A-out-DP1")
+        #expect(bubbles[0].window)
         #expect(bubbles[0].kind == .decision(.right))
         // DP1 is 90 m on at 1.35 m/s: 2 minutes, rounded up.
         #expect(bubbles[0].minutes == 2)
         #expect(bubbles[3].kind == .alternative(type: "park", extraMinutes: 2))
-        #expect(bubbles[3].imageKey == "A-out-alt-park-DP1@start")
+        #expect(bubbles[3].window)
+        #expect(!bubbles[4].window && !bubbles[5].window, "the café and the destination are solid")
         #expect(bubbles[5].minutes == s.minutes)
         // No metres, street or place names in what VoiceOver reads (V0.1).
         #expect(bubbles.map(\.accessibilityLabel) == ["Turn right in 2 minutes", "Turn left in 3 minutes", "Straight on in 4 minutes",
@@ -54,7 +54,7 @@ struct OverviewPlanTests {
         let turns = OverviewPlan.bubbles(leg: a, state: s, settings: oslo.settings).filter { if case .decision = $0.kind { true } else { false } }
         #expect(turns.count == 6)
         #expect(turns.map(\.diameter) == [132, 84, 84, 64, 36, 36])
-        #expect(turns.map { $0.imageKey != nil } == [true, true, true, true, false, false])
+        #expect(turns.map(\.window) == [true, true, true, true, false, false])
     }
 
     @Test func framingFacesTheDestination() {
@@ -170,42 +170,69 @@ struct DragRuleTests {
 }
 
 
-/// Overview bubbles are rendered at import for each stage of the walk; whatever the overview shows
-/// must have been rendered.
-struct StageBubbleTests {
+/// The overview frames each stage the same way however the walk goes (Mason, 4 Dec), so its
+/// imagery, fetched ahead, is the imagery it shows.
+struct StageCameraTests {
     @Test(arguments: ["practice", "A-out", "A-back", "B-out", "B-back"])
-    func everyBubbleShownOnAWalkWasRendered(legKey: String) throws {
+    func eachStageIsFramedTheSameWayThroughout(legKey: String) throws {
         let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
         let leg = try #require(oslo.legs[legKey])
-        let planned = Dictionary(uniqueKeysWithValues: JunctionImagePlan.stageBubbles(for: leg, settings: oslo.settings).map { ($0.key, $0) })
         for line in leg.pathIDs {
-            var engine = NavEngine(leg: leg, settings: oslo.settings)
-            let path = try #require(leg.path(line))
-            for step in Replay.run(ReplayScript(path: path, speed_mps: oslo.settings.walkingSpeed_mps, noiseSD_m: 3, seed: 2)) {
-                guard let fix = step.fix else { continue }
-                _ = engine.handle(fix)
-                let stage = OverviewPlan.stage(leg: leg, state: engine.state)
-                #expect(abs(Geo.signedAngle(from: stage.bearing, to: OverviewPlan.framing(leg: leg, state: engine.state).bearing)) < 0.01)
-                for bubble in OverviewPlan.bubbles(leg: leg, state: engine.state, settings: oslo.settings) {
-                    guard let image = bubble.image else { continue }
-                    let spec = planned[image.stage.key]
-                    #expect(spec != nil, "\(legKey) on \(line): \(image.stage.key) shown at \(step.ms) ms but not rendered")
-                    // Rendered with the camera the bubble says, which is the overview's.
-                    #expect(spec.map { abs(Geo.signedAngle(from: $0.heading, to: stage.bearing)) < 0.01 } ?? true)
-                    #expect(spec?.pitch_deg == oslo.settings.overviewPitch_deg)
-                    #expect(spec?.variants == [.bubble])
+            for seed in [UInt64(2), 7] {
+                var engine = NavEngine(leg: leg, settings: oslo.settings)
+                let path = try #require(leg.path(line))
+                var framed: [String: [LatLon]] = [:]
+                var predicted: [LatLon]?
+                var lastPassed = 0
+                for step in Replay.run(ReplayScript(path: path, speed_mps: oslo.settings.walkingSpeed_mps, noiseSD_m: 3, seed: seed)) {
+                    guard let fix = step.fix else { continue }
+                    let before = engine.state
+                    _ = engine.handle(fix)
+                    let s = engine.state
+                    guard s.phase == .onRoute else { continue }
+                    let framing = OverviewPlan.framing(leg: leg, state: s)
+                    #expect(abs(Geo.signedAngle(from: OverviewPlan.stage(leg: leg, state: s).bearing, to: framing.bearing)) < 0.01)
+                    let stage = "\(s.activePath)|\(s.passed.count)"
+                    if let first = framed[stage] {
+                        #expect(first == framing.coordinates, "\(legKey) on \(line): stage \(stage) framed differently at \(step.ms) ms")
+                    } else {
+                        framed[stage] = framing.coordinates
+                    }
+                    // Fetched ahead at the last pass: the same framing.
+                    if s.passed.count > lastPassed, s.activePath == before.activePath, let predicted {
+                        #expect(predicted == framing.coordinates, "\(legKey) on \(line): stage \(stage) not as predicted")
+                    }
+                    lastPassed = s.passed.count
+                    predicted = CapsulePlan.nextStage(leg: leg, state: s).map { OverviewPlan.framing(leg: leg, state: $0).coordinates }
                 }
             }
         }
     }
+}
 
-    @Test func stageBubblesAreFewerThanEveryCombination() throws {
-        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
-        let specs = JunctionImagePlan.stageBubbles(for: oslo)
-        #expect(Set(specs.map(\.key)).count == specs.count, "one image per key")
-        // A junction appears in at most five stages per path it is on.
-        let perJunction = Dictionary(grouping: specs, by: \.junction).mapValues(\.count)
-        #expect(perJunction.values.allSatisfy { $0 <= 10 })
+/// The imagery is placed on the overview by one perspective mapping (Mason, 4 Dec).
+struct HomographyTests {
+    @Test func fourPointsFixIt() throws {
+        let from = [(x: 0.0, y: 0.0), (x: 100.0, y: 0.0), (x: 0.0, y: 100.0), (x: 100.0, y: 100.0)]
+        #expect(Homography(from: from, to: from) == .identity || Homography(from: from, to: from)!.m.enumerated().allSatisfy { abs($1 - Homography.identity.m[$0]) < 1e-12 })
+        // A tilted view: the far edge shrinks.
+        let to = [(x: 30.0, y: 10.0), (x: 70.0, y: 10.0), (x: 0.0, y: 100.0), (x: 100.0, y: 100.0)]
+        let h = try #require(Homography(from: from, to: to))
+        for (p, q) in zip(from, to) {
+            let r = try #require(h.apply(p.x, p.y))
+            #expect(abs(r.x - q.x) < 1e-9 && abs(r.y - q.y) < 1e-9)
+        }
+        // Straight lines stay straight: the middle of the near edge stays on it.
+        let mid = try #require(h.apply(50, 100))
+        #expect(abs(mid.y - 100) < 1e-9 && abs(mid.x - 50) < 1e-9)
+        // The middle of the square lands nearer the far edge than halfway, as perspective does.
+        let centre = try #require(h.apply(50, 50))
+        #expect(centre.y < 55)
+    }
+
+    @Test func threeInALineHaveNone() {
+        let from = [(x: 0.0, y: 0.0), (x: 50.0, y: 0.0), (x: 100.0, y: 0.0), (x: 0.0, y: 100.0)]
+        #expect(Homography(from: from, to: from) == nil)
     }
 }
 
@@ -309,53 +336,26 @@ struct CapsulePlanTests {
         #expect(groups == [["DP1", "DP2"], ["DP3", "DP4"]])
     }
 
-    @Test func oneZoomSpreadsTheTurnsAroundTheCentre() throws {
-        let group = [M(id: "DP1", point: P(x: 200, y: 600), diameter: 132), M(id: "DP2", point: P(x: 200, y: 560), diameter: 84)]
-        // The map shows 0.5 pt per metre; a bubble shows 66 m across, so the first turn's zoom is 4×.
-        let capsule = try #require(CapsulePlan.capsule(group, mapScale: { _ in 0.5 }, span_m: 66, maxLength: 1000))
-        #expect(abs(capsule.magnification - 132.0 / 66 / 0.5) < 1e-9)
-        #expect(capsule.centre == P(x: 200, y: 580))
-        // 20 pt either side of the centre on the map, 80 pt in the capsule.
-        #expect(capsule.positions["DP1"] == P(x: 200, y: 660))
-        #expect(capsule.positions["DP2"] == P(x: 200, y: 500))
-        #expect(capsule.radius == 66)
+    @Test func aWindowTheCapsuleReachesJoinsIt() {
+        // DP3 is clear of both circles but not of the capsule between them.
+        let members = [M(id: "DP1", point: P(x: 0, y: 0), diameter: 84), M(id: "DP2", point: P(x: 0, y: 90), diameter: 84),
+                       M(id: "DP3", point: P(x: 92, y: 45), diameter: 84)]
+        #expect(members[2].point.distance(to: members[0].point) > 93 && members[2].point.distance(to: members[1].point) > 93)
+        #expect(CapsulePlan.groups(members, ring: 4.5).map { $0.map(\.id) } == [["DP1", "DP2", "DP3"]])
     }
 
-    @Test func aLongRunZoomsLessToStayShort() throws {
-        let group = [M(id: "DP1", point: P(x: 100, y: 400), diameter: 132), M(id: "DP2", point: P(x: 200, y: 400), diameter: 84)]
-        let capsule = try #require(CapsulePlan.capsule(group, mapScale: { _ in 0.5 }, span_m: 66, maxLength: 330))
-        #expect(abs(capsule.start.distance(to: capsule.end) + 2 * capsule.radius - 330) < 1e-6)
-        let wide = try #require(CapsulePlan.capsule(group, mapScale: { _ in 0.5 }, span_m: 66, maxLength: 100))
-        #expect(wide.magnification == 1, "never less than the map's own zoom")
-    }
-
-    @Test func aPictureServesTheSameCapsuleFromNearlyTheSameCamera() throws {
-        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
-        let leg = try #require(oslo.legs["A-out"])
-        let s = state(on: leg, settings: oslo.settings, upTo: 10)
-        let group = [M(id: "DP1", point: P(x: 200, y: 600), diameter: 132), M(id: "DP2", point: P(x: 200, y: 560), diameter: 84)]
-        let capsule = try #require(CapsulePlan.capsule(group, mapScale: { _ in 0.5 }, span_m: 66, maxLength: 400))
-        let stage = OverviewPlan.stage(leg: leg, state: s)
-        let centre = leg.decisionPoints[0].coordinate
-        let a = CapsulePlan.render(capsule, leg: leg, state: s, centre: centre, mapScale: 0.5, stage: stage, settings: oslo.settings)
-        let b = CapsulePlan.render(capsule, leg: leg, state: s, centre: LatLon(lat: centre.lat + 1e-7, lon: centre.lon), mapScale: 0.5,
-                                   stage: stage, settings: oslo.settings)
-        #expect(a.key == b.key, "the same capsule")
-        #expect(a.reusable(for: b), "a centimetre's difference is the same picture")
-        var nearby = a
-        nearby.centre = Geo.destination(from: centre, bearing: 45, distance: 4)
-        nearby.scale = a.scale * 1.08
-        #expect(a.reusable(for: nearby), "the walker a few steps on frames it nearly the same")
-        var zoomed = a
-        zoomed.scale = a.scale * 1.3
-        #expect(!a.reusable(for: zoomed), "too blurry")
-        var moved = a
-        moved.centre = Geo.destination(from: centre, bearing: 45, distance: 120)
-        #expect(!a.reusable(for: moved), "no longer covers it")
-        let spec = try #require(CapsulePlan.imageSpec(a, leg: leg, settings: oslo.settings, pixelScale: 2))
-        #expect(spec.variants == [.bubble])
-        #expect(Polyline(spec.approach + spec.exit).length > 50, "the route across it")
-        #expect(abs(Geo.signedAngle(from: spec.heading, to: stage.bearing)) < 0.01)
+    @Test func aCapsuleRunsFromTheFirstTurnToTheLast() throws {
+        let group = [M(id: "DP1", point: P(x: 200, y: 600), diameter: 132), M(id: "DP2", point: P(x: 205, y: 540), diameter: 84),
+                     M(id: "DP3", point: P(x: 200, y: 480), diameter: 84)]
+        let capsule = try #require(CapsulePlan.capsule(group))
+        #expect(capsule.members == ["DP1", "DP2", "DP3"])
+        #expect(capsule.start == P(x: 200, y: 600) && capsule.end == P(x: 200, y: 480), "at 1×, the turns stay where they are")
+        #expect(capsule.radius == 66, "as wide as the first turn's window")
+        let bent = try #require(CapsulePlan.capsule([group[0], M(id: "DP2", point: P(x: 260, y: 540), diameter: 84), group[2]]))
+        #expect(bent.radius > 66 + 20, "wide enough for a turn off the axis")
+        let discs = CapsulePlan.discs(capsule)
+        #expect(discs.first.map { P(x: $0.x, y: $0.y) } == capsule.start && discs.last.map { P(x: $0.x, y: $0.y) } == capsule.end)
+        #expect(zip(discs, discs.dropFirst()).allSatisfy { hypot($1.x - $0.x, $1.y - $0.y) <= capsule.radius / 2 + 1e-9 })
     }
 
     @Test func theNextStageIsJustPastTheNextTurn() throws {
@@ -368,12 +368,11 @@ struct CapsulePlanTests {
         #expect(OverviewPlan.upcoming(leg: leg, state: next).first?.point.name == "DP2")
         #expect(next.alternativeMinutes.isEmpty, "the park alternative leaves at DP1")
 
-        // Between reaching DP1 and passing it, DP1 has left the overview but the stage is the same.
-        let reaching = try #require(CapsulePlan.reachingNext(leg: leg, state: s))
-        #expect(reaching.passed == s.passed)
+        // Between reaching DP1 (it has left the overview) and the engine counting it as passed,
+        // the next stage is still the one after DP1's pass.
+        var reaching = s
+        reaching.along_m = try #require(leg.decisionPoints(onPath: "main").first?.along) + 2
         #expect(OverviewPlan.upcoming(leg: leg, state: reaching).first?.point.name == "DP2")
-        #expect(OverviewPlan.stage(leg: leg, state: reaching) == OverviewPlan.stage(leg: leg, state: s))
-        #expect(CapsulePlan.reachingNext(leg: leg, state: reaching) == nil, "already reached")
         let after = try #require(CapsulePlan.nextStage(leg: leg, state: reaching))
         #expect(after.passed == s.passed + ["DP1"], "it still looks ahead to DP1's pass")
     }

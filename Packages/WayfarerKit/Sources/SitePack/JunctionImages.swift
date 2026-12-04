@@ -95,52 +95,6 @@ public enum JunctionImagePlan {
         return result
     }
 
-    /// Overview bubbles show the next four turns' images (V1.3).
-    public static let bubbleImageCount = 4
-
-    /// Every overview bubble image: each turn in every stage of the walk where it is one of the
-    /// next four, looking the overview camera's way (`OverviewStage`) at its tilt, so the bubble
-    /// lines up with the map around it; and each alternative's first junction in the stages
-    /// before the walker passes its branch. Stages are counted on every path, main and
-    /// alternatives; a junction seen the same way in two of them gets one image.
-    public static func stageBubbles(for pack: SitePack) -> [JunctionImageSpec] {
-        SitePack.legKeys.compactMap { pack.legs[$0] }.flatMap { stageBubbles(for: $0, settings: pack.settings) }
-    }
-
-    public static func stageBubbles(for leg: RouteLeg, settings: SiteSettings) -> [JunctionImageSpec] {
-        var result: [JunctionImageSpec] = []
-        var keys = Set<String>()
-        func add(_ spec: JunctionImageSpec) {
-            if keys.insert(spec.key).inserted { result.append(spec) }
-        }
-        for id in leg.pathIDs {
-            guard let path = leg.path(id) else { continue }
-            let points = leg.decisionPoints(onPath: id)
-            for passed in 0 ..< points.count {
-                let stage = leg.overviewStage(onPath: id, passed: passed)
-                // One more than the four: between reaching a point and passing it (leaving its
-                // zone), the overview still shows this stage while the point after the four moves up.
-                for (dp, along) in points[passed ..< min(passed + bubbleImageCount + 1, points.count)] {
-                    add(spec(leg: leg, dp: dp, path: path, along: along, heading: stage.bearing, pitch: settings.overviewPitch_deg,
-                             arms: id == "main" ? arms(at: dp, leg: leg, settings: settings) : [], settings: settings, stage: stage.anchorName))
-                }
-                guard id == "main" else { continue }
-                let anchorAlong = passed == 0 ? 0 : points[passed - 1].along
-                for alt in leg.alternatives where anchorAlong < alt.branchAlong {
-                    guard let first = alt.decisionPoints.first else { continue }
-                    add(spec(leg: leg, dp: first, path: alt.path, along: alt.sectionStart + first.along, heading: stage.bearing,
-                             pitch: settings.overviewPitch_deg, arms: [], settings: settings, stage: stage.anchorName))
-                }
-            }
-        }
-        return result
-    }
-
-    /// The key of a junction's bubble as the overview shows it in a stage.
-    public static func stageKey(leg: RouteLeg, decisionPoint name: String, stage: OverviewStage) -> String {
-        "\(leg.key)-\(name)@\(stage.anchorName)"
-    }
-
     /// Alternatives that leave the route at this decision point, as dashed arms.
     public static func arms(at dp: DecisionPoint, leg: RouteLeg, settings: SiteSettings) -> [JunctionImageSpec.Arm] {
         leg.alternatives

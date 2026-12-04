@@ -208,9 +208,9 @@ struct MorphLayer: View {
                 let frame = lerp(source.rect, target, s)
                 let radius = source.radius + (NextTurnsLayout.cornerRadius - source.radius) * s
                 ZStack {
-                    // From the overview's bent picture (or the plain bubble from compass mode), straightening as it grows.
-                    if other == .overview, let look = model.bubbleLooks[strip.id] {
-                        BubblePicture(look: look, sha: model.runner.packSHA, straighten: CGFloat(s)).opacity(1 - s)
+                    // From what the overview's window showed (or the junction's own bubble picture), growing with it.
+                    if other == .overview, let look = model.overviewLook, look.windows.contains(strip.id), !source.fades {
+                        WindowMorphPicture(look: look, from: source.rect, to: frame).opacity(1 - s)
                     } else {
                         KeyedJunctionImage(key: strip.imageKey, variant: .bubble, sha: model.runner.packSHA).opacity(1 - s)
                     }

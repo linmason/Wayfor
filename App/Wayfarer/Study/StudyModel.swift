@@ -11,8 +11,8 @@ import StudyLog
 final class StudyModel {
     let packs: PackStore
     let images: JunctionImageStore
-    /// The overview's capsule magnifiers, rendered on demand and cached (`CapsuleStore`).
-    let capsules: CapsuleStore
+    /// The overview's imagery, one picture per stage, taken when needed and cached (`StageImagery`).
+    let stageImagery = StageImagery()
     let baseMap = BaseMapPreparer()
     let sessions: SessionStore
 
@@ -25,9 +25,7 @@ final class StudyModel {
     private(set) var lastError: String?
 
     init(packs: PackStore = PackStore(), sessions: SessionStore = SessionStore(root: URL.documentsDirectory)) {
-        let images = JunctionImageStore()
-        self.images = images
-        capsules = CapsuleStore(images: images)
+        images = JunctionImageStore()
         self.packs = packs
         self.sessions = sessions
         session = sessions.all().first { !$0.isComplete }
