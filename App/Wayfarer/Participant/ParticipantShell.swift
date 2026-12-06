@@ -10,6 +10,8 @@ struct ParticipantShell: View {
     let model: ParticipantModel
     /// What the current drag does, decided on its first movement.
     @State private var drag: DragKind?
+    /// Whether a drag is under way; it resets on its own when the system cancels one.
+    @GestureState private var dragging = false
 
     enum DragKind { case swipeBack, pull, none }
 
@@ -49,7 +51,9 @@ struct ParticipantShell: View {
             }
         }
         // One drag recogniser for every change, on a view that stays put while the views swap (T1).
-        .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onChanged { v in
+        .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).updating($dragging) { _, active, _ in
+            active = true
+        }.onChanged { v in
             dragChanged(v)
         }.onEnded { v in
             switch drag {
@@ -59,6 +63,13 @@ struct ParticipantShell: View {
             }
             drag = nil
         })
+        // SwiftUI doesn't call onEnded when the system cancels a drag, which would leave the change
+        // where the finger last had it: let go of it here, as if lifted without a flick.
+        .onChange(of: dragging) { _, active in
+            guard !active, let kind = drag else { return }
+            if kind == .pull || kind == .swipeBack { model.release(velocity: 0) }
+            drag = nil
+        }
         .onChange(of: model.runner.nav) { model.navChanged() }
         // Compass mode's turn pictures, asked for whichever view shows, so they're ready when it opens.
         .onChange(of: ringShots, initial: true) { _, shots in
@@ -189,15 +200,18 @@ struct MorphLayer: View {
                         .shadow(color: .black.opacity(0.25 * (1 - s)), radius: 8, y: 4)
                         .position(x: frame.midX, y: frame.midY)
                 } else if i == 0, ringFirst {
-                    // The ring becomes the first strip (T3).
-                    let frame = lerp(model.ringFrame, target, Double(s))
-                    ZStack {
-                        KeyedJunctionImage(key: strip.imageKey, variant: .bubble, sha: model.runner.packSHA).opacity(1 - s)
-                        KeyedJunctionImage(key: strip.imageKey, variant: .strip, sha: model.runner.packSHA).opacity(s)
-                    }
-                    .frame(width: max(frame.width, 1), height: max(frame.height, 1))
-                    .clipShape(RoundedRectangle(cornerRadius: model.ringFrame.width / 2 + (NextTurnsLayout.cornerRadius - model.ringFrame.width / 2) * s))
-                    .position(x: frame.midX, y: frame.midY)
+                    // The ring becomes the first strip (T3): from the inner ring's circle to the
+                    // strip's place, fading in as it goes, so the pull starts from the ring as it
+                    // is and the pointer shrinks under it. (It used to start as the turn's bubble
+                    // picture over the pointer, at full strength, hiding the arrow at once.)
+                    let ring = CGRect(x: g.center.x - g.innerRadius, y: g.center.y - g.innerRadius,
+                                      width: g.innerRadius * 2, height: g.innerRadius * 2)
+                    let frame = lerp(ring, target, Double(s))
+                    KeyedJunctionImage(key: strip.imageKey, variant: .strip, sha: model.runner.packSHA)
+                        .frame(width: max(frame.width, 1), height: max(frame.height, 1))
+                        .clipShape(RoundedRectangle(cornerRadius: g.innerRadius + (NextTurnsLayout.cornerRadius - g.innerRadius) * s))
+                        .opacity(smoothstep(0, 0.5, s))
+                        .position(x: frame.midX, y: frame.midY)
                 } else {
                     // Above the preview: stacked on it, sliding down from the top edge as it zooms out.
                     // Below it (the next turns inside the ring): rising from the bottom edge.
