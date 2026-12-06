@@ -33,19 +33,24 @@ public struct Bubble: Sendable, Equatable, Identifiable {
     /// Whether it is a window onto the overview's imagery (the next four turns and the
     /// alternatives); false for a solid bubble.
     public var window: Bool
-    /// Minutes to reach it, for the pill. Nil on alternatives, which show their extra minutes.
+    /// Minutes to reach it. Nil on alternatives, which cost extra minutes instead.
     public var minutes: Int?
+    /// Whether it carries a pill: the next turn, with its arrow and minutes, and each alternative,
+    /// with its extra minutes. Other bubbles have none, so the overview stays uncluttered (Mason,
+    /// 6 Dec); the next turns view shows every turn's minutes.
+    public var pill: Bool
     /// VoiceOver label: no metres, street or place names (V0.1, V0.4).
     public var accessibilityLabel: String
 
     public init(id: String, kind: Kind, coordinate: LatLon, diameter: Double, window: Bool, minutes: Int?,
-                accessibilityLabel: String) {
+                pill: Bool = false, accessibilityLabel: String) {
         self.id = id
         self.kind = kind
         self.coordinate = coordinate
         self.diameter = diameter
         self.window = window
         self.minutes = minutes
+        self.pill = pill
         self.accessibilityLabel = accessibilityLabel
     }
 }
@@ -85,14 +90,14 @@ public enum OverviewPlan {
             result.append(Bubble(
                 id: item.point.name, kind: .decision(item.point.turn), coordinate: item.point.coordinate,
                 diameter: i < sizes.count ? sizes[i] : i < imageCount ? smallSize : solidSize,
-                window: i < imageCount, minutes: m,
+                window: i < imageCount, minutes: m, pill: i == 0,
                 accessibilityLabel: "\(Words.turn(item.point.turn)) in \(Words.minutes(m))"))
         }
         // Alternatives not yet reached keep their bubble, showing what they cost.
         for alt in leg.alternatives where state.alternativeMinutes[alt.id] != nil {
             result.append(Bubble(
                 id: alt.id, kind: .alternative(type: alt.type, extraMinutes: alt.extraMinutes), coordinate: alt.bubble,
-                diameter: alternativeSize, window: true, minutes: nil,
+                diameter: alternativeSize, window: true, minutes: nil, pill: true,
                 accessibilityLabel: "Alternative \(Words.area(alt.type)), \(Words.minutes(alt.extraMinutes)) longer"))
             if let place = alt.place {
                 result.append(Bubble(

@@ -35,6 +35,8 @@ struct OverviewPlanTests {
         #expect(bubbles[3].window)
         #expect(!bubbles[4].window && !bubbles[5].window, "the café and the destination are solid")
         #expect(bubbles[5].minutes == s.minutes)
+        // Only the next turn and the alternative carry a pill (Mason, 6 Dec).
+        #expect(bubbles.filter(\.pill).map(\.id) == ["DP1", "alt-park"])
         // No metres, street or place names in what VoiceOver reads (V0.1).
         #expect(bubbles.map(\.accessibilityLabel) == ["Turn right in 2 minutes", "Turn left in 3 minutes", "Straight on in 4 minutes",
                                                       "Alternative through the park, 2 minutes longer", "Saved café", "Destination in 5 minutes"])
@@ -45,6 +47,7 @@ struct OverviewPlanTests {
         let bubbles = OverviewPlan.bubbles(leg: leg, state: s, settings: pack.settings)
         #expect(bubbles.map(\.id) == ["DP3", "destination"], "past the branch: the alternative's bubble goes")
         #expect(bubbles[0].diameter == 132)
+        #expect(bubbles.filter(\.pill).map(\.id) == ["DP3"], "the pill moves on to the next turn")
     }
 
     @Test func onlyTheNextFourTurnsShowImages() throws {

@@ -38,7 +38,8 @@ func turnSymbol(_ turn: Turn) -> String {
     }
 }
 
-/// The white pill with minutes, as on every bubble and strip (V1.3, V2.2).
+/// The white pill with a turn arrow and minutes, or an alternative's extra minutes: on the
+/// overview's next turn and alternatives, each strip and the compass preview (V1.3, V2.2, V3.5).
 struct MinutesPill: View {
     /// The pill's size for a text, with or without its leading symbol: the same font and padding
     /// as `body`, measured before it is drawn so it can be placed (`PillPlacement`).
@@ -53,13 +54,10 @@ struct MinutesPill: View {
     var minutes: Int?
     var extra: Int? = nil
     var turn: Turn? = nil
-    var destination = false
 
     var body: some View {
         HStack(spacing: 6) {
-            if destination {
-                Image(systemName: "smallcircle.filled.circle.fill").foregroundStyle(Palette.destination)
-            } else if let turn {
+            if let turn {
                 Image(systemName: turnSymbol(turn)).foregroundStyle(Palette.route)
             }
             if let extra {

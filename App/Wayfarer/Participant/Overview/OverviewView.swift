@@ -275,31 +275,28 @@ struct BubbleRing: View {
     }
 }
 
-/// A bubble's turn arrow and minutes, placed outside the bubbles by `PillPlacement`.
+/// The next turn's arrow and minutes, or an alternative's extra minutes, placed outside the
+/// bubbles by `PillPlacement`. No other bubble has a pill (`Bubble.pill`, Mason 6 Dec).
 struct BubblePill: View {
     let bubble: Bubble
 
     var body: some View {
-        switch bubble.kind {
-        case .decision(let turn):
-            // Every turn shows its direction: in the pill, or inside a solid bubble.
-            MinutesPill(minutes: bubble.minutes, turn: bubble.window ? turn : nil).fixedSize()
-        case .alternative(_, let extra):
-            MinutesPill(minutes: nil, extra: extra).fixedSize()
-        case .destination:
-            MinutesPill(minutes: bubble.minutes, destination: true).fixedSize()
-        case .place:
-            EmptyView()
+        if bubble.pill {
+            switch bubble.kind {
+            case .decision(let turn): MinutesPill(minutes: bubble.minutes, turn: bubble.window ? turn : nil).fixedSize()
+            case .alternative(_, let extra): MinutesPill(minutes: nil, extra: extra).fixedSize()
+            case .destination, .place: EmptyView()
+            }
         }
     }
 
     /// The pill's size, from its font, for placing it before it is drawn; nil without a pill.
     static func size(for bubble: Bubble) -> (width: Double, height: Double)? {
-        switch bubble.kind {
+        guard bubble.pill else { return nil }
+        return switch bubble.kind {
         case .decision: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: bubble.window)
         case .alternative(_, let extra): MinutesPill.size(text: "+\(extra) min", icon: false)
-        case .destination: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: true)
-        case .place: nil
+        case .destination, .place: nil
         }
     }
 }
