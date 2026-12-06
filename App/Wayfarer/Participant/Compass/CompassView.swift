@@ -1,5 +1,4 @@
 import GeoKit
-import MapKit
 import NavEngine
 import ParticipantPlan
 import SitePack
@@ -9,12 +8,15 @@ import SwiftUI
 nonisolated struct CompassGeometry {
     let size: CGSize
     var center: CGPoint { CGPoint(x: size.width / 2, y: size.height * 0.70) }
-    /// The inner ring: the live 3D view of about `compassRadius_m` around the walker.
+    /// The inner ring: about `compassRadius_m` around the walker, as base map or the turn's picture (`InnerRing`).
     var innerRadius: CGFloat { size.width * 0.72 }
     var bandWidth: CGFloat { 44 }
     var bandRadius: CGFloat { innerRadius + bandWidth / 2 }
     var outerRadius: CGFloat { innerRadius + bandWidth }
     var walkerRadius: CGFloat { size.width * 0.30 }
+
+    /// The inner ring's points per metre on the ground.
+    func ringScale(settings: SiteSettings) -> Double { Double(innerRadius) / settings.compassRadius_m }
 
     /// Where the sheet reaches lowest, at the screen's sides: its picture's strip part fills down to here.
     var sheetBottom: CGFloat { sheetEdge(x: 0, flatten: 0) }
@@ -61,7 +63,7 @@ struct CompassView: View {
             let flatten = sheetFlatten
             ZStack(alignment: .topLeading) {
                 Color(.systemGroupedBackground)
-                InnerRing(model: model, geometry: g, heading: heading)
+                InnerRing(model: model, geometry: g, heading: heading, bottomInset: geo.safeAreaInsets.bottom)
                     .mask(Circle().frame(width: g.innerRadius * 2, height: g.innerRadius * 2).position(g.center))
                 OuterRing(model: model, geometry: g, heading: heading)
                 WalkerDisc(model: model, geometry: g, heading: heading, shrink: ringToStrip ? flatten : 0)
@@ -107,44 +109,6 @@ struct CompassView: View {
     private var ringToStrip: Bool {
         guard let nav = model.nav else { return false }
         return CompassPlan.nextIsInsideRing(leg: model.leg, state: nav, settings: model.settings, walker: model.walker)
-    }
-}
-
-/// The live Apple 3D view centred on the walker, turning with the heading (V3.2), with the route,
-/// alternatives and the street already walked (V3.3). No names: satellite imagery has none.
-struct InnerRing: View {
-    let model: ParticipantModel
-    let geometry: CompassGeometry
-    let heading: Double
-
-    var body: some View {
-        let nav = model.nav
-        let walker = model.walker ?? nav.map { OverviewPlan.walkerPosition(leg: model.leg, state: $0) } ?? model.leg.main.start ?? model.leg.destination
-        // The map's centre is the walker, so it must sit on the ring's centre: the map is twice as
-        // tall as the ring centre is low, and runs off the bottom of the screen.
-        let mapHeight = geometry.center.y * 2
-        // Metres per point so the ring spans compassRadius_m. MapKit shows about 1/1.9 of the
-        // camera distance across the view's height (a 30° field of view).
-        let metresPerPoint = model.settings.compassRadius_m / Double(geometry.innerRadius)
-        let distance = Double(mapHeight) * metresPerPoint * 1.9
-        let path = nav.flatMap { model.leg.path($0.activePath) } ?? model.leg.main
-        let walked = nav.map { CompassPlan.walked(leg: model.leg, state: $0, settings: model.settings) } ?? []
-        Map(position: .constant(.camera(MapCamera(centerCoordinate: walker.coordinate, distance: distance, heading: heading, pitch: 0))),
-            interactionModes: []) {
-            MapPolyline(coordinates: path.points.map(\.coordinate)).stroke(Palette.route, lineWidth: 8)
-            ForEach(model.leg.alternatives, id: \.id) { alt in
-                MapPolyline(coordinates: alt.line.points.map(\.coordinate)).stroke(Palette.alternative, lineWidth: 5)
-            }
-            if walked.count > 1 {
-                MapPolyline(coordinates: walked.map(\.coordinate)).stroke(.gray.opacity(0.8), lineWidth: 6)
-            }
-        }
-        .mapStyle(.imagery(elevation: .realistic))
-        .mapControlVisibility(.hidden)
-        .allowsHitTesting(false)
-        .frame(width: geometry.size.width, height: mapHeight)
-        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
-        .accessibilityLabel("Your surroundings from above")
     }
 }
 

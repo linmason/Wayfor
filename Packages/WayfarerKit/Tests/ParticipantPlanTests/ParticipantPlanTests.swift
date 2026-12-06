@@ -120,6 +120,9 @@ struct CompassPlanTests {
         let s = state(on: leg, settings: pack.settings, upTo: 50)
         // DP1 is 50 m away, inside the 60 m ring; DP2 is the first turn outside it.
         #expect(CompassPlan.nextIsInsideRing(leg: leg, state: s, settings: pack.settings))
+        #expect(CompassPlan.ringTurn(leg: leg, state: s, settings: pack.settings)?.name == "DP1")
+        // 10 m in, DP1 is 90 m away, outside the ring: no ring turn.
+        #expect(CompassPlan.ringTurn(leg: leg, state: state(on: leg, settings: pack.settings, upTo: 10), settings: pack.settings) == nil)
         let preview = try #require(CompassPlan.previewTurn(leg: leg, state: s, settings: pack.settings))
         #expect(preview.point.name == "DP2")
         #expect(preview.point.turn == .left)

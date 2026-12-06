@@ -6,6 +6,7 @@ import SwiftUI
 /// the next turns, a morph layer moves each piece between its two places (T2, T3).
 struct ParticipantShell: View {
     @Environment(AppModel.self) private var app
+    @Environment(StudyModel.self) private var study
     let model: ParticipantModel
     /// What the current drag does, decided on its first movement.
     @State private var drag: DragKind?
@@ -59,9 +60,20 @@ struct ParticipantShell: View {
             drag = nil
         })
         .onChange(of: model.runner.nav) { model.navChanged() }
+        // Compass mode's turn pictures, asked for whichever view shows, so they're ready when it opens.
+        .onChange(of: ringShots, initial: true) { _, shots in
+            study.ringImagery.want(now: shots.first, soon: Array(shots.dropFirst()))
+        }
         // A container, so the children keep their own identifiers.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("participant.\(model.view.rawValue)")
+    }
+
+    /// The next two turns' pictures for compass mode's inner ring (`RingShots`).
+    private var ringShots: [StageImagery.Shot] {
+        guard let nav = model.nav else { return [] }
+        return RingShots.wanted(leg: model.leg, state: nav, geometry: CompassGeometry(size: UIScreen.main.bounds.size),
+                                settings: model.settings, first: study.snapshots.first)
     }
 
     private func dragChanged(_ v: DragGesture.Value) {

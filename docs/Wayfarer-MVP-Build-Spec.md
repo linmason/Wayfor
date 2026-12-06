@@ -39,9 +39,9 @@ The MVP builds every characteristic under test as designed and simplifies only p
 | Lock-screen preview: next junction from above, minutes, progress since last turn | As designed | Live Activity (Section 4.4) |
 | No reroute dialog when off route | As designed | Compass arrow points back to the route (Section 5) |
 | Next turns: up to four 3D strips, opened from the overview or compass mode | Simplified | Strip images rendered at import at each approach bearing, so they face the walker's way but do not turn live (Section 6.3) |
-| Compass mode: your junction in 3D turning with the phone, exit arrow, next-turn preview sheet, places on the ring by bearing | As designed | A live Apple 3D view, heading-up, in the inner ring; ring arcs from the base map; the preview sheet uses the strip images (Sections 4.3, 6.3) |
+| Compass mode: your junction in 3D turning with the phone, exit arrow, next-turn preview sheet, places on the ring by bearing | Simplified | The inner ring turns with the phone over the base map and, while a turn is inside it, that turn's picture from straight above (Flyover, else Mapbox Satellite); ring arcs from the base map; the preview sheet uses the sheet pictures (Sections 4.3, 6.3) |
 | Moving between views: each change one continuous motion, drags that follow the finger | Simplified | Gestures, thresholds and spring-back as designed; each morph slides and grows between the two images with a crossfade, not a live camera ease (Section 4.5) |
-| One wide-angle camera with bubbles as windows onto it; a second camera turning with you | Partly simplified | A standard pitched camera framed on the route and alternatives. Each bubble is a pre-rendered image looking the overview camera's way at its tilt, bent to the map's view at the bubble's place, so its streets carry on from the map's. Of the second camera, only compass mode turns live |
+| One wide-angle camera with bubbles as windows onto it; a second camera turning with you | Partly simplified | A standard pitched camera framed on the route and alternatives. Each bubble is a pre-rendered image looking the overview camera's way at its tilt, bent to the map's view at the bubble's place, so its streets carry on from the map's. Of the second camera, only compass mode's ring turns with the phone: the base map, or at a turn its picture from straight above |
 | Turn vibration | Simplified | One Google Maps-style vibration per turn, as the study decided; left and right pulse patterns not built |
 | Decision points | Simplified | Must be marked as `decision` waypoints in the GPX; auto-detection from turn angles is cut (5–6 per route, minutes to mark) |
 | Chimes, sound button, wrong-way and back-on-course cues | Out | Audio is off in the study and Google Maps has no matching cue |
@@ -80,7 +80,7 @@ Opens at leg start and is the default view.
 ### 4.3 Compass mode
 
 - V3.1 Opens and closes only from its button; never opens by itself.
-- V3.2 Inner ring: the walker's surroundings in 3D from above, a live Apple satellite 3D view with no names, centred on the walker and turning with the phone's true heading (smoothed over about 0.3 s), so it always lines up with the way the phone faces. It covers about 60 m around the walker (a setting).
+- V3.2 Inner ring: the walker's surroundings from above, with no names, centred on the walker and turning with the phone's true heading (smoothed over about 0.3 s), so it always lines up with the way the phone faces. It covers about 60 m around the walker (a setting). Away from a turn it shows the base map, as the overview does. While the next decision point is inside it, the ring is that turn's bubble: it shows the turn's picture from straight above, from the same sources as the junction images (Flyover, else Mapbox Satellite), until the walker passes the turn. The base map shows until the picture is ready, or if neither source can be had.
 - V3.3 On it: the route in blue, alternatives as thinner, lighter blue lines as in the overview, and the street already walked behind the walker. The arrow in the walker's circle points to the exit of the next decision point: the route point 20 m past it, relative to heading. Off route, it points to the rejoin point (Section 5).
 - V3.4 The ring stays solid and holds the base map's parks, water and busy areas within 500 m as arcs spanning their bearings, saved places as their icon, the destination as its red marker, and a blue turn icon at the bearing where the route leaves the inner ring, giving the preview turn's direction.
 - V3.5 Across the top, a fixed full-width preview sheet shows the first turn outside the inner ring, centred on its junction, with its minutes, using that turn's sheet picture, which carries on under the ring. Its lower edge arcs to meet the ring, turns to frosted glass, carries a grab bar and casts a shadow; the buttons sit over it. Pulling it down opens the next turns.
@@ -125,7 +125,7 @@ The researcher can end a leg from any state. Google Maps legs have no states in 
 
 ## 6 Site pack, base map and junction images
 
-GPX files only set the routes; everything else the walker sees comes from built-in maps, as in a full navigation app. The overview and compass mode's ring draw on a Mapbox base map; the junction bubbles, strips and lock-screen images are Apple Flyover photorealistic 3D snapshots, and compass mode's inner ring is a live Apple 3D view (Section 6.1).
+GPX files only set the routes; everything else the walker sees comes from built-in maps, as in a full navigation app. The overview and compass mode's rings draw on a Mapbox base map; the junction bubbles, strips and lock-screen images are Apple Flyover photorealistic 3D snapshots, as are the overview's imagery and the turn pictures compass mode's inner ring shows at a turn (Section 6.1).
 
 The MVP reads the site pack as the Prototype configuration tab defines it (folder layout, GPX conventions, `site.json`), with four changes:
 
@@ -153,7 +153,7 @@ Mapbox draws the map and Apple draws the junctions, because no single provider d
 | Cost for 12 sessions on one phone | Billed per monthly active user; one phone stays in the free tier | No fee for native MapKit | 3D SDK free until 13 Nov 2026, then the Immersive Maps SKU |
 | Live heading-up 3D view for compass mode | No photorealistic 3D | Live Flyover view whose camera can follow the compass; needs mobile data, no offline mode | Live 3D view, but only beside a Google base map |
 
-**Choice.** Mapbox for the base map, route overlay and compass data; Apple Flyover for the bubble, strip and lock-screen images and for compass mode's live 3D view. Google has the best 3D imagery, but its terms keep it off a Mapbox screen and forbid storing the lock-screen images. It is the fallback only if Flyover fails at the chosen site, and would move the whole app to Google, with live rather than stored bubbles.
+**Choice.** Mapbox for the base map, route overlay and compass data; Apple Flyover for the bubble, strip and lock-screen images, the overview's imagery and compass mode's turn pictures. Google has the best 3D imagery, but its terms keep it off a Mapbox screen and forbid storing the lock-screen images. It is the fallback only if Flyover fails at the chosen site, and would move the whole app to Google, with live rather than stored bubbles.
 
 Sources: [Mapbox Streets v8](https://docs.mapbox.com/data/tilesets/reference/mapbox-streets-v8/), [Mapbox Standard](https://docs.mapbox.com/map-styles/reference/standard/), [Mapbox iOS pricing](https://docs.mapbox.com/ios/maps/guides/pricing/), [MapKit snapshot options](https://developer.apple.com/documentation/mapkit/mkmapsnapshotter/options), [Flyover coverage](<https://en.wikipedia.org/wiki/Flyover_(Apple_Maps)>), [Maps 3D SDK for iOS release notes](https://developers.google.com/maps/documentation/maps-3d/ios-sdk/release-notes), [Maps 3D SDK billing](https://developers.google.com/maps/documentation/maps-3d/ios-sdk/usage-and-billing), [Map Tiles API policies](https://developers.google.com/maps/documentation/tile/policies), [EEA Map Tiles changes](https://developers.google.com/maps/comms/eea/map-tiles), [Google non-Google-map clause (ConductAtlas copy)](https://conductatlas.com/platform/google-maps/google-maps-platform-terms-of-service/provision/CA-P-041134/prohibition-on-using-maps-with-non-google-maps/).
 
@@ -163,15 +163,15 @@ One Mapbox style, built for glances on the classic Mapbox Streets v8 tileset. Ma
 
 | Shown as | Streets v8 source | Overview | Compass mode |
 | --- | --- | --- | --- |
-| Park, green | `landuse` park, grass, wood, pitch | Tinted fill | Arc by bearing |
-| Water, blue | `water` | Tinted fill | Arc by bearing |
-| Busy, light orange | `landuse` commercial\_area | Tinted fill | Arc by bearing |
-| Streets | `road`: major roads (motorway to tertiary) wider, streets and pedestrian streets thinner; paths, service roads and steps hidden | White lines, shown by default (`faintStreets` can hide them in the pilot) | Not needed: the inner ring shows the junction in 3D |
+| Park, green | `landuse` park, grass, wood, pitch | Tinted fill | Tinted fill in the inner ring, arc by bearing on the outer ring |
+| Water, blue | `water` | Tinted fill | Tinted fill in the inner ring, arc by bearing on the outer ring |
+| Busy, light orange | `landuse` commercial\_area | Tinted fill | Tinted fill in the inner ring, arc by bearing on the outer ring |
+| Streets | `road`: major roads (motorway to tertiary) wider, streets and pedestrian streets thinner; paths, service roads and steps hidden | White lines, shown by default (`faintStreets` can hide them in the pilot) | As in the overview, in the inner ring |
 | Labels, POIs, buildings, transit | — | Hidden | Hidden |
 
 - B1 The route and alternatives are line layers above the base map, drawn from the site pack's GPX.
 - B2 At import, parks, water and busy areas across the site are read once from the offline tiles and kept with the site, so compass mode draws its ring without a Mapbox map on screen and its arcs match the overview.
-- B3 At import, an offline tile region covering every leg plus 300 m is downloaded, so the overview needs no network; compass mode's live 3D view still does (Section 10.1).
+- B3 At import, an offline tile region covering every leg plus 300 m is downloaded, so the overview and compass mode's base map need no network; the overview's imagery and compass mode's turn pictures do the first time, until cached (Section 6.3).
 - B4 If commercial land use misses the busy streets the design means, primary and secondary roads can be added to Busy in the style; settle it in the pilot.
 
 ### 6.3 Junction images
@@ -187,7 +187,7 @@ Each decision point on each of the four legs gets its images once, at import:
 
 Images are cached in the App Group under the pack's SHA-256, which `session.json` also records.
 
-Compass mode's inner ring is the one live 3D view: a MapKit map with the same realistic satellite imagery, centred on the walker, its camera heading set from the smoothed compass heading, with the route, alternatives and walked street drawn as MapKit overlays. It needs mobile data, since MapKit has no offline mode.
+Compass mode's inner ring draws the base map in the overview's style, centred on the walker, its bearing set from the smoothed compass heading, at the ring's scale, with the route, alternatives and walked street drawn over it as in the overview. While the next decision point is inside the ring, the ring shows that turn's picture over the map: one picture per decision point, from straight above, north up, centred on it, reaching twice `compassRadius_m` around it so it fills the ring from anywhere the walker can be while it shows. It comes down the same list as the junction images (item 2) as far as Mapbox Satellite and is mapped onto the ring through four ground points, as the overview's imagery is. The next two turns' pictures are fetched as the walker goes, whichever view shows, and cached on the phone. The base map works offline; the pictures need the network the first time, so the cache is warmed before the field with the overview's.
 
 ## 7 Logging and export
 
@@ -290,7 +290,7 @@ One SwiftUI app and one widget extension for the Live Activity, sharing an App G
 
 Views are drawn on the base map; they and the Live Activity also report taps, view changes and updates to the logger, so a simulated walk produces the same log as a field walk.
 
-**Frameworks.** SwiftUI; Mapbox Maps SDK (base map, route overlay, feature queries, offline region); MapKit (Flyover snapshots for junction images; the live 3D view in compass mode); Core Location (background updates, heading); ActivityKit and WidgetKit; UserNotifications (fallback vibration); CryptoKit (pack hash); Foundation's XML parser for GPX.
+**Frameworks.** SwiftUI; Mapbox Maps SDK (base map, route overlay, feature queries, offline region); MapKit (Flyover snapshots for the junction images, the overview's imagery and compass mode's turn pictures); Core Location (background updates, heading); ActivityKit and WidgetKit; UserNotifications (fallback vibration); CryptoKit (pack hash); Foundation's XML parser for GPX.
 
 **Background set-up.** Location background mode on; background location updates allowed and a background activity session held for each leg, with the location indicator shown. Live Activities enabled and the Mapbox access token set in Info.plist. The study phone has a passcode set.
 
@@ -383,7 +383,7 @@ Every open decision is settled as recommended; only the study site is still to p
 | Off-route behaviour | No reroute; the arrow points back to the route | Principle 05; the intervention rule covers lost walkers |
 | Fallback access | On the study phone in v1 | Remote control only if the pilot shows frequent GPS failures |
 | First study site | Still to choose, by week 2 | Shortlist only areas where Flyover 3D covers every decision point; Oslo, Bergen, Stavanger and Trondheim have it |
-| Compass mode's inner ring | A live Apple 3D view, heading-up; the preview sheet uses the strip images | Only a live view can turn with the phone in true 3D (Section 4.3) |
+| Compass mode's inner ring | Heading-up base map, and at a turn its picture from straight above (Flyover, else Mapbox Satellite); the preview sheet uses the sheet pictures | Mason, 6 Dec: a live MapKit view needs mobile data and shows nothing where its tiles don't load; a picture from straight above turns with the phone as it is (Section 4.3) |
 | Moving between views | Gestures as designed; morphs simplified to slide-and-grow with a crossfade | Keeps the continuity without re-rendering cameras mid-gesture (Section 4.5) |
 
 ### 12.3 To sync back to the study plan

@@ -19,6 +19,8 @@ import UIKit
 /// Each picture keeps four ground points and where they landed in it. The overview maps the
 /// picture onto the screen through them (`Homography`), exactly for the ground, whichever camera
 /// took it, and while the map eases from one stage to the next.
+///
+/// Compass mode keeps its own instance for its turn pictures (`RingShots`), in its own folder.
 @Observable
 final class StageImagery {
     /// A stage's camera, as the overview will show it.
@@ -31,10 +33,12 @@ final class StageImagery {
         let scale: Double
         /// Four ground points spread over the view.
         let anchors: [LatLon]
+        /// Pixels per point in the picture.
+        var pixelScale: CGFloat = UIScreen.main.scale
 
         /// The chain's camera: Mapbox's exactly; Flyover looks at the view's centre, at its scale.
         var snapshot: SnapshotCamera {
-            SnapshotCamera(size: camera.size, pixelScale: UIScreen.main.scale, mapbox: camera.options,
+            SnapshotCamera(size: camera.size, pixelScale: pixelScale, mapbox: camera.options,
                            centre: centre, heading: camera.bearing, pitch: camera.pitch, scale: scale)
         }
     }
@@ -95,10 +99,15 @@ final class StageImagery {
         init(_ picture: Picture) { self.picture = picture }
     }
 
-    init(snapshots: SnapshotChain) {
+    /// The folder under `Caches` the pictures are kept in.
+    @ObservationIgnored private let folder: String
+
+    /// `keep`: how many pictures to hold in memory. An overview picture is a full screen at the
+    /// screen's scale: the default keeps the current, next and previous stage.
+    init(snapshots: SnapshotChain, folder: String = "Stages", keep: Int = 4) {
         self.snapshots = snapshots
-        // A picture is a full screen at the screen's scale: keep the current, next and previous stage.
-        memory.countLimit = 4
+        self.folder = folder
+        memory.countLimit = keep
     }
 
     /// A stage's key: everything its camera is fitted from, so equal stages share a picture.
@@ -106,9 +115,13 @@ final class StageImagery {
     /// a Flyover picture, or the other way round.
     static func key(framing: [LatLon], bearing: Double, pitch: Double, size: CGSize, padding: UIEdgeInsets, first: SnapshotSource) -> String {
         let points = framing.map { String(format: "%.7f,%.7f", $0.lat, $0.lon) }.joined(separator: ";")
-        let text = "\(version)|\(first.rawValue)|\(points)|\(String(format: "%.3f|%.2f", bearing, pitch))|"
-            + "\(Int(size.width))x\(Int(size.height))|\(Int(padding.top)),\(Int(padding.left)),\(Int(padding.bottom)),\(Int(padding.right))"
-        return SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return hash("\(version)|\(first.rawValue)|\(points)|\(String(format: "%.3f|%.2f", bearing, pitch))|"
+            + "\(Int(size.width))x\(Int(size.height))|\(Int(padding.top)),\(Int(padding.left)),\(Int(padding.bottom)),\(Int(padding.right))")
+    }
+
+    /// A short, stable key for a description of a camera.
+    static func hash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The stage's picture, from memory or disk; nil until it is taken.
@@ -165,26 +178,30 @@ final class StageImagery {
         var anchors: [LatLon]
         var points: [[Double]]
         var source: String
+        /// Pixels per point; the screen's scale for pictures stored before it was kept.
+        var scale: Double?
     }
 
     private func url(_ key: String, ext: String) -> URL {
-        URL.cachesDirectory.appending(path: "Stages/v\(Self.version)/\(key).\(ext)")
+        URL.cachesDirectory.appending(path: "\(folder)/v\(Self.version)/\(key).\(ext)")
     }
 
     private func save(_ picture: Picture, key: String) {
         let jpeg = url(key, ext: "jpg")
         try? FileManager.default.createDirectory(at: jpeg.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let stored = Stored(anchors: picture.anchors, points: picture.points.map { [$0.x, $0.y] }, source: picture.source.rawValue)
+        let stored = Stored(anchors: picture.anchors, points: picture.points.map { [$0.x, $0.y] }, source: picture.source.rawValue,
+                            scale: Double(picture.image.scale))
         guard let data = picture.image.jpegData(compressionQuality: 0.88), let json = try? JSONEncoder().encode(stored) else { return }
         try? data.write(to: jpeg, options: .atomic)
         try? json.write(to: url(key, ext: "json"), options: .atomic)
     }
 
     private func load(_ key: String) -> Picture? {
-        guard let data = try? Data(contentsOf: url(key, ext: "jpg")), let image = UIImage(data: data, scale: UIScreen.main.scale),
-              let json = try? Data(contentsOf: url(key, ext: "json")),
+        guard let json = try? Data(contentsOf: url(key, ext: "json")),
               let stored = try? JSONDecoder().decode(Stored.self, from: json), stored.points.count == 4,
-              let source = SnapshotSource(rawValue: stored.source) else { return nil }
+              let source = SnapshotSource(rawValue: stored.source),
+              let data = try? Data(contentsOf: url(key, ext: "jpg")),
+              let image = UIImage(data: data, scale: stored.scale.map { CGFloat($0) } ?? UIScreen.main.scale) else { return nil }
         return Picture(image: image, anchors: stored.anchors, points: stored.points.map { CGPoint(x: $0[0], y: $0[1]) }, source: source)
     }
 }
