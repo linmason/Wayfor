@@ -217,7 +217,7 @@ struct WalkerDisc: View {
     }
 }
 
-/// The preview sheet (V3.5): the first turn outside the ring, its strip and minutes; the lower
+/// The preview sheet (V3.5): the first turn outside the ring (or the destination), its strip and minutes; the lower
 /// edge arcs to meet the ring, turns to frosted glass and has a grab bar. Pulling it down opens
 /// the next turns (T3).
 struct PreviewSheet: View {
@@ -244,7 +244,7 @@ struct PreviewSheet: View {
             Capsule().fill(.white.opacity(0.9)).frame(width: 40, height: 5)
                 .position(x: g.center.x, y: g.sheetEdge(x: g.center.x, flatten: flatten) - 16)
             if let preview {
-                MinutesPill(minutes: preview.minutes, turn: preview.point.turn)
+                MinutesPill(minutes: preview.minutes, turn: preview.point.turn, destination: preview.point.isDestination)
                     .padding(.leading, 16)
                     .padding(.top, pillTop)
             }
@@ -253,7 +253,7 @@ struct PreviewSheet: View {
         .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(preview.map { "Next turn outside the circle: \(Words.turn($0.point.turn).lowercased()) in \(Words.minutes($0.minutes)). Pull down for the next turns" } ?? "No more turns")
+        .accessibilityLabel(preview.map { "Next turn outside the circle: \(Words.point($0.point, minutes: $0.minutes).lowercased()). Pull down for the next turns" } ?? "No more turns")
         .accessibilityIdentifier("compass.sheet")
         .accessibilityAction(named: "Show the next turns") { model.begin(to: .nextTurns, via: .pull) }
     }

@@ -129,8 +129,12 @@ struct RenderPreviewView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("\(index + 1) of \(specs.count): \(spec.key)").font(.headline)
                             .accessibilityIdentifier("preview.title")
-                        Label("\(spec.decisionPoint.turn.rawValue) \(Int(spec.decisionPoint.turnAngle.rounded()))°",
-                              systemImage: ValidationReportSections.symbol(spec.decisionPoint.turn))
+                        if spec.isDestination {
+                            Label("Destination", systemImage: "flag.checkered")
+                        } else {
+                            Label("\(spec.decisionPoint.turn.rawValue) \(Int(spec.decisionPoint.turnAngle.rounded()))°",
+                                  systemImage: ValidationReportSections.symbol(spec.decisionPoint.turn))
+                        }
                         if let entry {
                             if !entry.imagery {
                                 Label("\(entry.source?.label ?? "Old render"): this image can't be used in the field", systemImage: "exclamationmark.triangle.fill")

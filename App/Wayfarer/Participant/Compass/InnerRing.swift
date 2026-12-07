@@ -50,6 +50,10 @@ struct InnerRing: View {
                 RingLines(leg: model.leg, nav: nav, walked: CompassPlan.walked(leg: model.leg, state: nav, settings: model.settings),
                           projection: projection)
             }
+            // The destination as a turn: its marker, as in its overview window.
+            if let turn, turn.isDestination {
+                DestinationMarker().position(projection.point(turn.coordinate))
+            }
             // Mapbox's logo is the map's own; the attribution is text, since the button would lead out of the app.
             Text(verbatim: Self.attribution)
                 .font(.system(size: 9))
@@ -64,7 +68,7 @@ struct InnerRing: View {
         .animation(.easeInOut(duration: 0.4), value: shown?.key)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(shown == nil ? "Map of your surroundings" : "Your next turn from above")
+        .accessibilityLabel(shown == nil ? "Map of your surroundings" : turn?.isDestination == true ? "Your destination from above" : "Your next turn from above")
     }
 
     static let attribution = "© Mapbox © OpenStreetMap"
@@ -100,7 +104,7 @@ nonisolated struct RingProjection {
     }
 }
 
-/// Compass mode's turn pictures: for each decision point, one picture from straight above, north
+/// Compass mode's turn pictures: for each decision point and the destination, one picture from straight above, north
 /// up, centred on it, at the inner ring's scale. They come down the same `SnapshotChain` as the
 /// junction images, as far as Mapbox Satellite, and are kept like the overview's stage pictures.
 /// The ring shows a turn's picture from anywhere within `compassRadius_m` of it, so the picture
@@ -121,7 +125,7 @@ enum RingShots {
         return StageImagery.Shot(key: key, camera: camera, centre: centre, scale: scale, anchors: anchors, pixelScale: pixelScale)
     }
 
-    /// The pictures to have ready: the next turn's, then the one after.
+    /// The pictures to have ready: the next turn's, then the one after (either can be the destination's).
     static func wanted(leg: RouteLeg, state: NavState, geometry: CompassGeometry, settings: SiteSettings, first: SnapshotSource) -> [StageImagery.Shot] {
         OverviewPlan.upcoming(leg: leg, state: state).prefix(2).map { shot($0.point, geometry: geometry, settings: settings, first: first) }
     }
@@ -136,7 +140,8 @@ struct RingLines: View {
     let projection: RingProjection
 
     var body: some View {
-        let route = line((leg.path(nav.activePath) ?? leg.main).points)
+        let path = leg.path(nav.activePath) ?? leg.main
+        let route = line(path.points)
         let alternatives = leg.alternatives.filter { nav.alternativeMinutes[$0.id] != nil }.map { line($0.line.points) }
         let behind = line(walked)
         ZStack {
@@ -146,6 +151,7 @@ struct RingLines: View {
             }
             route.stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 11, lineCap: .round, lineJoin: .round))
             route.stroke(Palette.route, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+            if let end = path.end { LastStretch(from: projection.point(end), to: projection.point(leg.destination)) }
             behind.stroke(Color(white: 0.6), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
         }
     }

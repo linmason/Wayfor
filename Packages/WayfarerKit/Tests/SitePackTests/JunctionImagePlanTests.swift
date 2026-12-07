@@ -12,11 +12,25 @@ struct JunctionImagePlanTests {
     @Test func everyDecisionPointOnEveryLegGetsASpec() throws {
         let pack = try pack()
         let specs = JunctionImagePlan.specs(for: pack)
-        // practice 3; A-out, A-back, B-out, B-back: 3 main + 1 on the alternative each.
-        #expect(specs.count == 3 + 4 * 4)
+        // practice 3; A-out, A-back, B-out, B-back: 3 main + 1 on the alternative each; and each leg's destination.
+        #expect(specs.count == 3 + 4 * 4 + 5)
         #expect(Set(specs.map(\.key)).count == specs.count, "keys are unique")
-        #expect(specs.prefix(4).map(\.key) == ["practice-DP1", "practice-DP2", "practice-DP3", "A-out-DP1"])
+        #expect(specs.prefix(5).map(\.key) == ["practice-DP1", "practice-DP2", "practice-DP3", "practice-destination", "A-out-DP1"])
         #expect(specs.contains { $0.key == "A-back-alt-park-DP1" })
+    }
+
+    /// The destination's pictures look along the way in, with no way on (Mason, 6 Dec).
+    @Test func theDestinationGetsItsOwnPictures() throws {
+        let pack = try pack()
+        let spec = try #require(JunctionImagePlan.specs(for: pack).first { $0.key == "A-out-destination" })
+        #expect(spec.isDestination && spec.junction == "A-out-destination")
+        #expect(spec.variants == ImageVariant.allCases)
+        #expect(Geo.distance(spec.center, F.p(100, 250)) < 0.01)
+        #expect(abs(Geo.signedAngle(from: 0, to: spec.heading)) < 1, "arriving northbound")
+        #expect(spec.exit.isEmpty && spec.arms.isEmpty)
+        #expect(Polyline(spec.approach).length > 10)
+        #expect(Geo.distance(try #require(spec.approach.last), F.p(100, 250)) < 0.5, "the way in ends at the destination")
+        #expect(spec.overridePath == "overrides/A-out-destination.png")
     }
 
     @Test func cameraLooksAlongTheApproach() throws {

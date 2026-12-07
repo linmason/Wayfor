@@ -4,7 +4,8 @@ import UIKit
 
 /// Draws the route onto a junction's snapshot (spec §6.3 step 3): approach and exit in blue, running to
 /// the picture's edge, with a white direction arrow on the exit, alternative arms dashed light
-/// blue — or navy with their extra minutes on the lock-screen variant.
+/// blue — or navy with their extra minutes on the lock-screen variant. The destination's pictures
+/// have the way in and the destination's marker, a red disc with a flag, where the way ends.
 enum OverlayPainter {
     static let blue = UIColor(red: 0.17, green: 0.44, blue: 0.90, alpha: 1)
     static let lightBlue = UIColor(red: 0.56, green: 0.77, blue: 1.0, alpha: 1)
@@ -56,6 +57,44 @@ enum OverlayPainter {
                                                                                     width: r.width * scale, height: r.height * scale))
             } ?? exit
             if let at = along(shown, fraction: 0.5) { chevron(cg, at: at.point, angle: at.angle, unit: unit) }
+            if spec.isDestination {
+                // The destination can lie a few metres off the route's end (within `arrival_m`): dotted to it.
+                let centre = point(spec.center)
+                if let end = approach.last { dots(cg, from: end, to: centre, unit: unit) }
+                destination(cg, at: centre, unit: unit)
+            }
+        }
+    }
+
+    static let red = UIColor(red: 0.89, green: 0.24, blue: 0.21, alpha: 1)
+
+    /// Blue dots on white, from `a` towards `b`, stopping short of the marker there.
+    private static func dots(_ cg: CGContext, from a: CGPoint, to b: CGPoint, unit: CGFloat) {
+        let d = hypot(b.x - a.x, b.y - a.y), step = unit * 4.2
+        guard d.isFinite, d > step else { return }
+        for t in stride(from: step, to: d - unit * 3.6, by: step) {
+            let p = CGPoint(x: a.x + (b.x - a.x) * t / d, y: a.y + (b.y - a.y) * t / d)
+            cg.setFillColor(UIColor.white.withAlphaComponent(0.9).cgColor)
+            cg.fillEllipse(in: CGRect(x: p.x - unit * 1.6, y: p.y - unit * 1.6, width: unit * 3.2, height: unit * 3.2))
+            cg.setFillColor(blue.cgColor)
+            cg.fillEllipse(in: CGRect(x: p.x - unit * 1.05, y: p.y - unit * 1.05, width: unit * 2.1, height: unit * 2.1))
+        }
+    }
+
+    /// The destination's marker, as the overview draws it: a red disc on a white ring, with a
+    /// flag as well as the colour (V0.2).
+    private static func destination(_ cg: CGContext, at p: CGPoint, unit: CGFloat) {
+        guard p.x.isFinite, p.y.isFinite else { return }
+        let r = unit * 3.6
+        cg.setShadow(offset: CGSize(width: 0, height: unit * 0.4), blur: unit, color: UIColor.black.withAlphaComponent(0.3).cgColor)
+        cg.setFillColor(UIColor.white.cgColor)
+        cg.fillEllipse(in: CGRect(x: p.x - r - unit * 0.8, y: p.y - r - unit * 0.8, width: 2 * (r + unit * 0.8), height: 2 * (r + unit * 0.8)))
+        cg.setShadow(offset: .zero, blur: 0, color: nil)
+        cg.setFillColor(red.cgColor)
+        cg.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        let config = UIImage.SymbolConfiguration(pointSize: r * 1.05, weight: .bold)
+        if let flag = UIImage(systemName: "flag.checkered", withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+            flag.draw(in: CGRect(x: p.x - flag.size.width / 2, y: p.y - flag.size.height / 2, width: flag.size.width, height: flag.size.height))
         }
     }
 

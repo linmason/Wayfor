@@ -30,13 +30,13 @@ public struct Bubble: Sendable, Equatable, Identifiable {
     public var coordinate: LatLon
     /// Diameter in points.
     public var diameter: Double
-    /// Whether it is a window onto the overview's imagery (the next four turns and the
-    /// alternatives); false for a solid bubble.
+    /// Whether it is a window onto the overview's imagery (the next four turns, the destination
+    /// among them, and the alternatives); false for a solid bubble.
     public var window: Bool
     /// Minutes to reach it. Nil on alternatives, which cost extra minutes instead.
     public var minutes: Int?
-    /// Whether it carries a pill: the next turn, with its arrow and minutes, and each alternative,
-    /// with its extra minutes. Other bubbles have none, so the overview stays uncluttered (Mason,
+    /// Whether it carries a pill: the next turn (or the destination, once it is next), with its
+    /// arrow or flag and minutes, and each alternative, with its extra minutes. Other bubbles have none, so the overview stays uncluttered (Mason,
     /// 6 Dec); the next turns view shows every turn's minutes.
     public var pill: Bool
     /// VoiceOver label: no metres, street or place names (V0.1, V0.4).
@@ -67,10 +67,13 @@ public enum OverviewPlan {
     public static let alternativeSize: Double = 84
     public static let placeSize: Double = 30
 
-    /// Decision points still ahead on the active path, in walking order, with their position on it.
+    /// Decision points still ahead on the active path, in walking order, with their position on
+    /// it, and then the destination until the walker arrives (`DecisionPoint.isDestination`): the
+    /// views treat it as the last turn (Mason, 6 Dec).
     public static func upcoming(leg: RouteLeg, state: NavState) -> [(point: DecisionPoint, along: Double)] {
         let passed = Set(state.passed)
-        return leg.decisionPoints(onPath: state.activePath).filter { !passed.contains($0.point.name) && $0.along >= state.along_m - 1 }
+        let turns = leg.decisionPoints(onPath: state.activePath).filter { !passed.contains($0.point.name) && $0.along >= state.along_m - 1 }
+        return state.phase == .arrived ? turns : turns + [leg.destination(onPath: state.activePath)]
     }
 
     /// Minutes to a point `along` metres down the active path (V0.1: rounded up, at least 1).
@@ -87,11 +90,14 @@ public enum OverviewPlan {
         var result: [Bubble] = []
         for (i, item) in upcoming(leg: leg, state: state).enumerated() {
             let m = minutes(to: item.along, state: state, settings: settings)
+            let window = i < imageCount
+            // The destination is a window like a turn while it is among the next four, and keeps
+            // its flag bubble's size beyond them.
             result.append(Bubble(
-                id: item.point.name, kind: .decision(item.point.turn), coordinate: item.point.coordinate,
-                diameter: i < sizes.count ? sizes[i] : i < imageCount ? smallSize : solidSize,
-                window: i < imageCount, minutes: m, pill: i == 0,
-                accessibilityLabel: "\(Words.turn(item.point.turn)) in \(Words.minutes(m))"))
+                id: item.point.name, kind: item.point.isDestination ? .destination : .decision(item.point.turn),
+                coordinate: item.point.coordinate,
+                diameter: i < sizes.count ? sizes[i] : window || item.point.isDestination ? smallSize : solidSize,
+                window: window, minutes: m, pill: i == 0, accessibilityLabel: Words.point(item.point, minutes: m)))
         }
         // Alternatives not yet reached keep their bubble, showing what they cost.
         for alt in leg.alternatives where state.alternativeMinutes[alt.id] != nil {
@@ -104,10 +110,6 @@ public enum OverviewPlan {
                     id: "place-\(place.name)", kind: .place(symbol: place.symbol), coordinate: place.coordinate,
                     diameter: placeSize, window: false, minutes: nil, accessibilityLabel: "Saved \(Words.symbol(place.symbol))"))
             }
-        }
-        if state.phase != .arrived {
-            result.append(Bubble(id: "destination", kind: .destination, coordinate: leg.destination, diameter: smallSize,
-                                 window: false, minutes: state.minutes, accessibilityLabel: "Destination in \(Words.minutes(state.minutes))"))
         }
         return result
     }
@@ -142,12 +144,14 @@ public enum OverviewPlan {
     }
 }
 
-/// The next turns (spec §4.2): up to four strips, the next one first.
+/// The next turns (spec §4.2): up to four strips, the next one first, the destination last.
 public enum NextTurnsPlan {
     public struct Strip: Sendable, Equatable, Identifiable {
         public var id: String
         public var imageKey: String
         public var turn: Turn
+        /// The destination's strip, with its flag instead of a turn arrow.
+        public var destination: Bool
         public var minutes: Int
         public var accessibilityLabel: String
     }
@@ -157,8 +161,8 @@ public enum NextTurnsPlan {
     public static func strips(leg: RouteLeg, state: NavState, settings: SiteSettings) -> [Strip] {
         OverviewPlan.upcoming(leg: leg, state: state).prefix(maxCount).map { item in
             let m = OverviewPlan.minutes(to: item.along, state: state, settings: settings)
-            return Strip(id: item.point.name, imageKey: "\(leg.key)-\(item.point.name)", turn: item.point.turn, minutes: m,
-                         accessibilityLabel: "\(Words.turn(item.point.turn)) in \(Words.minutes(m))")
+            return Strip(id: item.point.name, imageKey: "\(leg.key)-\(item.point.name)", turn: item.point.turn,
+                         destination: item.point.isDestination, minutes: m, accessibilityLabel: Words.point(item.point, minutes: m))
         }
     }
 }
@@ -174,6 +178,11 @@ public enum Words {
     }
 
     public static func minutes(_ m: Int) -> String { m == 1 ? "1 minute" : "\(m) minutes" }
+
+    /// A turn, or the destination, and its minutes: "Turn left in 3 minutes", "Destination in 5 minutes".
+    public static func point(_ point: DecisionPoint, minutes m: Int) -> String {
+        "\(point.isDestination ? "Destination" : turn(point.turn)) in \(minutes(m))"
+    }
 
     /// A direction relative to the way the phone faces, in words for VoiceOver.
     public static func clock(_ relative: Double) -> String {

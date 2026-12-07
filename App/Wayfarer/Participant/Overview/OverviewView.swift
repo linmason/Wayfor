@@ -62,6 +62,10 @@ struct OverviewView: View {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
+                    // Where the route ends, in the destination's window (or its capsule).
+                    ForEach(placed.filter { $0.bubble.window && $0.bubble.kind == .destination }) { item in
+                        DestinationMarker().position(item.point)
+                    }
                     ForEach(placed.reversed()) { item in
                         if let i = item.capsule {
                             // A capsule takes taps once, in its first turn's place.
@@ -152,7 +156,7 @@ struct OverviewView: View {
     /// The capsules planned at the last reframe, laid out where the map puts their turns now. A
     /// turn reached drops out; one left alone is a plain window again.
     private func capsules(_ bubbles: [Bubble]) -> [LiveCapsule] {
-        let windows = Dictionary(bubbles.filter { $0.window && $0.isDecision }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let windows = Dictionary(bubbles.filter { $0.window && $0.isTurn }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return projection.groups.compactMap { group in
             let members = group.compactMap { id -> CapsulePlan.Member? in
                 guard let bubble = windows[id], let p = projection.point(bubble.coordinate) else { return nil }
@@ -267,6 +271,13 @@ struct BubbleRing: View {
                 Circle().stroke(.white, lineWidth: 1.5).frame(width: d + 1.5, height: d + 1.5)
                 Circle().stroke(Palette.alternative, style: StrokeStyle(lineWidth: 3, dash: [6, 4])).frame(width: d + 6, height: d + 6)
             }
+        case .destination where bubble.window:
+            // White next to the imagery, then red, as the flag bubble is (`DestinationMarker` adds the flag).
+            let red = Self.blue(radius: d / 2) + 0.5
+            ZStack {
+                Circle().stroke(Palette.destination, lineWidth: red).frame(width: d + 3 + red, height: d + 3 + red)
+                Circle().stroke(.white, lineWidth: 1.5).frame(width: d + 1.5, height: d + 1.5)
+            }
         case .destination:
             Circle().fill(.white).frame(width: d + 3, height: d + 3)
         case .place:
@@ -275,8 +286,9 @@ struct BubbleRing: View {
     }
 }
 
-/// The next turn's arrow and minutes, or an alternative's extra minutes, placed outside the
-/// bubbles by `PillPlacement`. No other bubble has a pill (`Bubble.pill`, Mason 6 Dec).
+/// The next turn's arrow and minutes (the destination's flag once it is next), or an
+/// alternative's extra minutes, placed outside the bubbles by `PillPlacement`. No other bubble
+/// has a pill (`Bubble.pill`, Mason 6 Dec).
 struct BubblePill: View {
     let bubble: Bubble
 
@@ -285,7 +297,8 @@ struct BubblePill: View {
             switch bubble.kind {
             case .decision(let turn): MinutesPill(minutes: bubble.minutes, turn: bubble.window ? turn : nil).fixedSize()
             case .alternative(_, let extra): MinutesPill(minutes: nil, extra: extra).fixedSize()
-            case .destination, .place: EmptyView()
+            case .destination: MinutesPill(minutes: bubble.minutes, destination: true).fixedSize()
+            case .place: EmptyView()
             }
         }
     }
@@ -296,7 +309,8 @@ struct BubblePill: View {
         return switch bubble.kind {
         case .decision: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: bubble.window)
         case .alternative(_, let extra): MinutesPill.size(text: "+\(extra) min", icon: false)
-        case .destination, .place: nil
+        case .destination: MinutesPill.size(text: "\(bubble.minutes ?? 1) min", icon: true)
+        case .place: nil
         }
     }
 }
@@ -320,7 +334,7 @@ struct BubbleView: View {
     @ViewBuilder private var face: some View {
         let d = bubble.diameter
         switch bubble.kind {
-        case .decision where bubble.window, .alternative where bubble.window:
+        case .decision where bubble.window, .alternative where bubble.window, .destination where bubble.window:
             // The imagery shows through from below; this only takes the taps.
             Circle().fill(.white.opacity(0.001)).frame(width: d, height: d)
         case .decision(let turn):
@@ -334,7 +348,7 @@ struct BubbleView: View {
         case .alternative:
             Circle().fill(Palette.alternative).frame(width: d, height: d)
         case .destination:
-            // A flag shape as well as red (V0.2).
+            // Beyond the next four: a flag shape as well as red (V0.2).
             Image(systemName: "flag.checkered")
                 .font(.system(size: d * 0.38, weight: .bold))
                 .foregroundStyle(.white)
@@ -354,6 +368,43 @@ struct BubbleView: View {
 extension Bubble {
     var isDecision: Bool {
         if case .decision = kind { true } else { false }
+    }
+
+    /// A turn or the destination, which joins capsules as the last turn (Mason, 6 Dec).
+    var isTurn: Bool { isDecision || kind == .destination }
+}
+
+/// From the route's end to the destination, which can lie a few metres off it (within
+/// `arrival_m`): dotted, as the pictures draw it (`OverlayPainter`).
+struct LastStretch: View {
+    let from: CGPoint
+    let to: CGPoint
+
+    var body: some View {
+        let line = Path { p in
+            p.move(to: from)
+            p.addLine(to: to)
+        }
+        ZStack {
+            line.stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 8, lineCap: .round, dash: [0, 10]))
+            line.stroke(Palette.route, style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: [0, 10]))
+        }
+    }
+}
+
+/// The destination's marker in its window: a red disc with a flag on a white ring, as on its
+/// pictures (`OverlayPainter`). Its bubble carries the label.
+struct DestinationMarker: View {
+    var body: some View {
+        Image(systemName: "flag.checkered")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 24, height: 24)
+            .background(Circle().fill(Palette.destination))
+            .overlay(Circle().stroke(.white, lineWidth: 2))
+            .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -448,6 +499,9 @@ struct RouteLines: View {
             }
             route.stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 11, lineCap: .round, lineJoin: .round))
             route.stroke(Palette.route, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+            if let end = path.end, let a = projection.point(end), let b = projection.point(leg.destination) {
+                LastStretch(from: a, to: b)
+            }
             chevrons(path).stroke(.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
         }
     }

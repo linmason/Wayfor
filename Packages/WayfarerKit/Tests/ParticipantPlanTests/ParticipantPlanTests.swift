@@ -25,29 +25,72 @@ struct OverviewPlanTests {
     @Test func bubblesAtTheStart() {
         let s = state(on: leg, settings: pack.settings, upTo: 10)
         let bubbles = OverviewPlan.bubbles(leg: leg, state: s, settings: pack.settings)
-        #expect(bubbles.map(\.id) == ["DP1", "DP2", "DP3", "alt-park", "place-Cafe", "destination"])
-        #expect(bubbles.prefix(3).map(\.diameter) == [132, 84, 84])
+        // The destination comes after the turns, as the last of them (Mason, 6 Dec).
+        #expect(bubbles.map(\.id) == ["DP1", "DP2", "DP3", "destination", "alt-park", "place-Cafe"])
+        #expect(bubbles.prefix(4).map(\.diameter) == [132, 84, 84, 64])
         #expect(bubbles[0].window)
         #expect(bubbles[0].kind == .decision(.right))
         // DP1 is 90 m on at 1.35 m/s: 2 minutes, rounded up.
         #expect(bubbles[0].minutes == 2)
-        #expect(bubbles[3].kind == .alternative(type: "park", extraMinutes: 2))
-        #expect(bubbles[3].window)
-        #expect(!bubbles[4].window && !bubbles[5].window, "the café and the destination are solid")
-        #expect(bubbles[5].minutes == s.minutes)
+        #expect(bubbles[3].kind == .destination)
+        #expect(bubbles[3].window, "the fourth turn is a window, the destination too")
+        #expect(bubbles[3].minutes == s.minutes, "as the top bar has it")
+        #expect(bubbles[4].kind == .alternative(type: "park", extraMinutes: 2))
+        #expect(bubbles[4].window)
+        #expect(!bubbles[5].window, "the café is solid")
         // Only the next turn and the alternative carry a pill (Mason, 6 Dec).
         #expect(bubbles.filter(\.pill).map(\.id) == ["DP1", "alt-park"])
         // No metres, street or place names in what VoiceOver reads (V0.1).
         #expect(bubbles.map(\.accessibilityLabel) == ["Turn right in 2 minutes", "Turn left in 3 minutes", "Straight on in 4 minutes",
-                                                      "Alternative through the park, 2 minutes longer", "Saved café", "Destination in 5 minutes"])
+                                                      "Destination in 5 minutes", "Alternative through the park, 2 minutes longer", "Saved café"])
     }
 
     @Test func passedPointsAndTakenAlternativesDropOut() {
         let s = state(on: leg, settings: pack.settings, upTo: 230)
         let bubbles = OverviewPlan.bubbles(leg: leg, state: s, settings: pack.settings)
         #expect(bubbles.map(\.id) == ["DP3", "destination"], "past the branch: the alternative's bubble goes")
-        #expect(bubbles[0].diameter == 132)
+        #expect(bubbles.map(\.diameter) == [132, 84])
         #expect(bubbles.filter(\.pill).map(\.id) == ["DP3"], "the pill moves on to the next turn")
+    }
+
+    /// Past the last turn the destination is the next turn: the big window with the pill, the one
+    /// strip, then the ring's picture. Once arrived, it goes from every view.
+    @Test func theDestinationIsTheLastTurn() throws {
+        let settings = pack.settings
+        // DP3 is at 275 m and the destination at 350 m, 70 m on: outside the 60 m ring.
+        let s = state(on: leg, settings: settings, upTo: 280)
+        let bubbles = OverviewPlan.bubbles(leg: leg, state: s, settings: settings)
+        #expect(bubbles.map(\.id) == ["destination"])
+        #expect(bubbles[0].kind == .destination && bubbles[0].window && bubbles[0].pill && bubbles[0].diameter == 132)
+        #expect(bubbles[0].minutes == s.minutes)
+        let strips = NextTurnsPlan.strips(leg: leg, state: s, settings: settings)
+        #expect(strips.map(\.id) == ["destination"])
+        #expect(strips[0].destination && strips[0].imageKey == "A-out-destination")
+        #expect(strips[0].accessibilityLabel == "Destination in \(Words.minutes(s.minutes))")
+        let preview = try #require(CompassPlan.previewTurn(leg: leg, state: s, settings: settings))
+        #expect(preview.point.isDestination && preview.minutes == s.minutes)
+        #expect(CompassPlan.ringTurn(leg: leg, state: s, settings: settings) == nil)
+
+        // 50 m out it is inside the ring: the ring shows it, and nothing is left for the sheet.
+        let near = state(on: leg, settings: settings, upTo: 300)
+        #expect(CompassPlan.ringTurn(leg: leg, state: near, settings: settings)?.isDestination == true)
+        #expect(CompassPlan.previewTurn(leg: leg, state: near, settings: settings) == nil)
+
+        var arrived = near
+        arrived.phase = .arrived
+        #expect(OverviewPlan.bubbles(leg: leg, state: arrived, settings: settings).isEmpty)
+        #expect(NextTurnsPlan.strips(leg: leg, state: arrived, settings: settings).isEmpty)
+        #expect(CompassPlan.ringTurn(leg: leg, state: arrived, settings: settings) == nil)
+    }
+
+    /// On an alternative the destination is as far as that path is long.
+    @Test func theDestinationIsAtTheEndOfTheActivePath() throws {
+        let alt = try #require(leg.alternative("alt-park"))
+        let end = leg.destination(onPath: alt.id)
+        #expect(end.point.isDestination && end.along == alt.path.length)
+        #expect(leg.destination(onPath: "main").along == leg.main.length)
+        #expect(Geo.distance(end.point.coordinate, leg.destination) < 0.01)
+        #expect(end.point.turn == .straight && abs(Geo.signedAngle(from: 0, to: end.point.approachBearing)) < 1, "arriving northbound")
     }
 
     @Test func onlyTheNextFourTurnsShowImages() throws {
@@ -58,6 +101,8 @@ struct OverviewPlanTests {
         #expect(turns.count == 6)
         #expect(turns.map(\.diameter) == [132, 84, 84, 64, 36, 36])
         #expect(turns.map(\.window) == [true, true, true, true, false, false])
+        let destination = try #require(OverviewPlan.bubbles(leg: a, state: s, settings: oslo.settings).first { $0.kind == .destination })
+        #expect(!destination.window && destination.diameter == 64, "beyond the next four, the destination keeps its flag bubble")
     }
 
     @Test func framingFacesTheDestination() {

@@ -27,6 +27,13 @@ public struct DecisionPoint: Sendable, Equatable {
     /// Exit minus approach bearing, in (−180, 180].
     public var turnAngle: Double
     public var turn: Turn
+
+    /// The destination's name as a turn (`RouteLeg.destinationPoint`).
+    public static let destinationName = "destination"
+
+    /// Whether this is the destination, which the participant's views and pictures treat as the
+    /// route's last turn (Mason, 6 Dec). The engine never passes it: it arrives.
+    public var isDestination: Bool { name == Self.destinationName }
 }
 
 public struct Place: Sendable, Equatable {
@@ -71,6 +78,10 @@ public struct RouteLeg: Sendable, Equatable {
     public var decisionPoints: [DecisionPoint]
     public var alternatives: [Alternative]
     public var destination: LatLon
+    /// The destination as the route's last turn, for its bubble, strip, preview and pictures
+    /// (Mason, 6 Dec): at the destination, approached along the end of the main route and going
+    /// straight on. It is not in `decisionPoints`, which the engine passes.
+    public var destinationPoint: DecisionPoint
     public var foils: [GPXDocument.Waypoint]
 
     public func alternative(_ id: String) -> Alternative? {
@@ -83,6 +94,11 @@ public struct RouteLeg: Sendable, Equatable {
     }
 
     public var pathIDs: [String] { ["main"] + alternatives.map(\.id) }
+
+    /// The destination on a path, at the path's end: every path ends on the main route's last stretch.
+    public func destination(onPath id: String) -> (point: DecisionPoint, along: Double) {
+        (destinationPoint, path(id)?.length ?? main.length)
+    }
 
     /// Decision points on a path, in walking order, with their position along that path.
     public func decisionPoints(onPath id: String) -> [(point: DecisionPoint, along: Double)] {
@@ -246,9 +262,13 @@ public enum RouteLegBuilder {
         }
         for w in places { problems.append(.placeUnattached(name: w.name)) }
 
+        let approach = main.bearing(arrivingAt: main.length, over: settings.exitLookahead_m)
+        let destinationPoint = DecisionPoint(
+            name: DecisionPoint.destinationName, sourceName: DecisionPoint.destinationName, line: "main",
+            coordinate: input.destination, along: main.length, approachBearing: approach, exitBearing: approach, turnAngle: 0, turn: .straight)
         let leg = RouteLeg(key: input.key, route: input.route, direction: input.direction, main: main,
                            decisionPoints: decisionPoints, alternatives: alternatives,
-                           destination: input.destination, foils: input.foils)
+                           destination: input.destination, destinationPoint: destinationPoint, foils: input.foils)
         return (leg, problems)
     }
 

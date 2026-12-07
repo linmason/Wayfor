@@ -1,7 +1,7 @@
 import Foundation
 import GeoKit
 
-/// The three images each decision point gets (spec §6.3).
+/// The images each decision point, and the destination, gets (spec §6.3).
 public enum ImageVariant: String, Sendable, Codable, CaseIterable {
     /// Round bubble for the overview.
     case bubble
@@ -36,7 +36,8 @@ public struct JunctionImageSpec: Sendable, Equatable {
     /// The approach, ending at the decision point: `overlayArm_m`, but never back past where the
     /// camera stands, since points behind it can't be placed on the picture.
     public var approach: [LatLon]
-    /// The first `overlayArm_m` of the way on. Drawn to the picture's edge, with the direction arrow on it.
+    /// The first `overlayArm_m` of the way on. Drawn to the picture's edge, with the direction
+    /// arrow on it. Empty for the destination, which gets its marker instead.
     public var exit: [LatLon]
     /// Alternatives that leave the route at this decision point.
     public var arms: [Arm]
@@ -71,6 +72,9 @@ public struct JunctionImageSpec: Sendable, Equatable {
         self.arms = arms
     }
 
+    /// The destination's pictures, with the way in and the destination's marker.
+    public var isDestination: Bool { decisionPoint.isDestination }
+
     /// The hand-made image that replaces this point's snapshot and overlay, if the pack has one.
     public var overridePath: String { "overrides/\(junction).png" }
 
@@ -79,7 +83,7 @@ public struct JunctionImageSpec: Sendable, Equatable {
 
 public enum JunctionImagePlan {
     /// Every image spec in the pack: legs in order, then each leg's decision points in walking
-    /// order, main route first, then each alternative's.
+    /// order, main route first, then each alternative's, then its destination.
     public static func specs(for pack: SitePack) -> [JunctionImageSpec] {
         SitePack.legKeys.compactMap { pack.legs[$0] }.flatMap { specs(for: $0, settings: pack.settings) }
     }
@@ -96,6 +100,11 @@ public enum JunctionImagePlan {
                                    pitch: settings.snapshot.pitch_deg, arms: [], settings: settings))
             }
         }
+        // The destination, as the walker arrives along the main route: the way in, and no way on.
+        var end = spec(leg: leg, dp: leg.destinationPoint, path: leg.main, along: leg.main.length,
+                       heading: leg.destinationPoint.approachBearing, pitch: settings.snapshot.pitch_deg, arms: [], settings: settings)
+        end.exit = []
+        result.append(end)
         return result
     }
 

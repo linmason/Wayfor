@@ -11,7 +11,7 @@ enum CapsuleLayout {
     /// The upcoming turns whose windows touch under the map's current camera, as groups of ids in walking order.
     static func groups(map: MapboxMap, leg: RouteLeg, state: NavState, settings: SiteSettings) -> [[String]] {
         let members = OverviewPlan.bubbles(leg: leg, state: state, settings: settings).compactMap { bubble -> CapsulePlan.Member? in
-            guard case .decision = bubble.kind, bubble.window else { return nil }
+            guard bubble.isTurn, bubble.window else { return nil }
             let p = map.point(for: bubble.coordinate.coordinate)
             guard p.x.isFinite, p.y.isFinite, p.x > -1000, !(p.x == -1 && p.y == -1) else { return nil }
             return CapsulePlan.Member(id: bubble.id, point: .init(x: p.x, y: p.y), diameter: bubble.diameter)

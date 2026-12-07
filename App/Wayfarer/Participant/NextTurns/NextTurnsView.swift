@@ -22,6 +22,7 @@ enum NextTurnsLayout {
 }
 
 /// One strip (V2.2): the junction from above as the walker will approach it, with its minutes.
+/// The last can be the destination's, with its flag.
 struct StripView: View {
     let strip: NextTurnsPlan.Strip
     let sha: String
@@ -34,7 +35,7 @@ struct StripView: View {
             .overlay { KeyedJunctionImage(key: strip.imageKey, variant: .strip, sha: sha) }
             .clipShape(RoundedRectangle(cornerRadius: NextTurnsLayout.cornerRadius))
             .overlay(alignment: .topLeading) {
-                MinutesPill(minutes: strip.minutes, turn: strip.turn)
+                MinutesPill(minutes: strip.minutes, turn: strip.turn, destination: strip.destination)
                     .padding(.leading, 14).padding(.top, underBackButton ? 74 : 14)
             }
             .accessibilityElement(children: .ignore)

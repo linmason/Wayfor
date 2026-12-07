@@ -82,7 +82,7 @@ public enum CompassPlan {
         return merged
     }
 
-    /// The first turn outside the inner ring: what the preview sheet shows (V3.5).
+    /// The first turn outside the inner ring, or the destination: what the preview sheet shows (V3.5).
     public static func previewTurn(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> (point: DecisionPoint, along: Double, minutes: Int)? {
         let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)
         guard let item = OverviewPlan.upcoming(leg: leg, state: state)
@@ -90,8 +90,8 @@ public enum CompassPlan {
         return (item.point, item.along, OverviewPlan.minutes(to: item.along, state: state, settings: settings))
     }
 
-    /// The next decision point while it lies inside the inner ring, else nil. The ring is then
-    /// that turn's bubble: it shows the turn's picture (V3.2) and becomes its strip (T3).
+    /// The next decision point, or the destination, while it lies inside the inner ring, else nil.
+    /// The ring is then that turn's bubble: it shows the turn's picture (V3.2) and becomes its strip (T3).
     public static func ringTurn(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> DecisionPoint? {
         guard let next = OverviewPlan.upcoming(leg: leg, state: state).first else { return nil }
         let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)

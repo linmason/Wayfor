@@ -15,6 +15,7 @@ A site pack defines one study site. GPX files set the routes and nothing else. P
   route-A.return.gpx            optional: return route; otherwise route A's main track reversed
   route-B.return.gpx            optional
   overrides/<key>-<DP>.png      optional: replaces snapshot + overlay for one decision point
+                                (<key>-destination.png for a leg's destination)
 ```
 
 **Route legs and session legs.** Images, overrides and the validation report are keyed by **route leg**: `practice`, `A-out`, `A-back`, `B-out` and `B-back`. Logs and the run sheet use **session legs**: `practice-wayfarer`, `practice-gmaps`, `B1-out`, `B1-back`, `B2-out` and `B2-back`. The participant's sequence (S1–S4) maps each session leg to a route leg, and `leg_start` records `route` and `dir`. Example: `overrides/A-back-DP3.png`.
@@ -203,6 +204,6 @@ The report also lists each leg's length, decision points with turn direction, al
 These sit beside the pack in the app's container and never go back into the pack:
 
 - `areas.json`: parks, water and busy polygons read once from Mapbox Streets v8 (spec §6.2 B2).
-- `AppGroup/Images/<packSHA>/<routeLeg>-<DP>-{bubble,strip,sheet,lock}.png`: junction images (spec §6.3).
+- `AppGroup/Images/<packSHA>/<routeLeg>-<DP>-{bubble,strip,sheet,lock}.png`: junction images (spec §6.3), and `<routeLeg>-destination-…` for each leg's destination.
 - `checks.json`: which junctions the researcher has ticked in the preview. One tick covers a junction's four variants, which the preview shows together.
 - The images themselves live in `AppGroup/Images/<packSHA>/`, beside a `manifest.json` recording where each junction's pictures came from (Flyover, Mapbox Satellite, the base map or the plain "No imagery" backdrop) and which are overrides.
