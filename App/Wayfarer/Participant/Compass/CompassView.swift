@@ -112,8 +112,10 @@ struct CompassView: View {
     }
 }
 
-/// The solid outer ring (V3.4): areas within range as arcs by bearing, saved places, the
-/// destination, and a blue turn icon where the route leaves the inner ring.
+/// The solid outer ring (V3.4): areas within a short detour as arcs by bearing, one kind in each
+/// direction (`CompassPlan.arcs`, drawn in its order); saved places and the destination at any
+/// distance; and a blue turn icon where the route leaves the inner ring. Icons at nearly the same
+/// bearing overlap, by `RingIcon.layer` (Mason, 9 Dec).
 struct OuterRing: View {
     let model: ParticipantModel
     let geometry: CompassGeometry
@@ -123,7 +125,10 @@ struct OuterRing: View {
         let g = geometry
         let nav = model.nav
         let walker = model.walker ?? nav.map { OverviewPlan.walkerPosition(leg: model.leg, state: $0) }
-        let arcs = (model.areas.flatMap { a in walker.map { CompassPlan.arcs(areas: a, walker: $0, range: model.settings.compassArcRange_m) } }) ?? []
+        let arcs: [CompassPlan.Arc] = {
+            guard let areas = model.areas, let walker, let nav else { return [] }
+            return CompassPlan.arcs(areas: areas, reach: CompassPlan.reach(leg: model.leg, state: nav, settings: model.settings, walker: walker))
+        }()
         let icons = nav.map { CompassPlan.icons(leg: model.leg, state: $0, settings: model.settings, walker: walker) } ?? []
         ZStack {
             Circle().stroke(.white, lineWidth: g.bandWidth)
@@ -143,6 +148,7 @@ struct OuterRing: View {
             ForEach(Array(icons.enumerated()), id: \.offset) { _, icon in
                 RingIconView(icon: icon)
                     .position(g.point(bearing: icon.bearing, heading: heading, radius: g.bandRadius))
+                    .zIndex(Double(icon.layer))
             }
         }
         .accessibilityElement(children: .contain)

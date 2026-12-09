@@ -22,45 +22,167 @@ public enum CompassPlan {
         }
         public var kind: Kind
         public var bearing: Double
+
+        /// Which icon shows on top where icons overlap (Mason, 9 Dec): the turn icon, then the
+        /// destination, then saved places. Higher is on top.
+        public var layer: Int {
+            switch kind {
+            case .turn: 2
+            case .destination: 1
+            case .place: 0
+            }
+        }
     }
 
-    /// Areas within `range` metres as arcs by bearing; overlapping arcs of a kind are merged.
-    /// An area the walker is inside fills the whole ring.
-    public static func arcs(areas: AreaSet, walker: LatLon, range: Double) -> [Arc] {
-        var byKind: [AreaSet.Kind: [(Double, Double)]] = [:]
+    /// How far a detour may reach (V3.4; Mason, 9 Dec): the places you could pass on the way to the
+    /// destination for at most `compassDetour_min` extra. Going via a place P costs walker → P →
+    /// destination, so the places where that is at most `total` form an ellipse with the walker and
+    /// the destination as its foci: long towards the destination, short behind the walker.
+    public struct Reach: Sendable, Equatable {
+        public var walker: LatLon
+        public var destination: LatLon
+        /// The most walker → place → destination may add up to, in metres.
+        public var total: Double
+
+        public init(walker: LatLon, destination: LatLon, total: Double) {
+            self.walker = walker
+            self.destination = destination
+            self.total = total
+        }
+
+        public func contains(_ p: LatLon) -> Bool {
+            Geo.distance(walker, p) + Geo.distance(p, destination) <= total
+        }
+    }
+
+    /// The reach from the walker: the rest of the active line, so the whole route ahead is always
+    /// inside however it winds (never less than the straight line), plus `compassDetour_min` of
+    /// walking.
+    public static func reach(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> Reach {
+        let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)
+        let line = leg.path(state.activePath) ?? leg.main
+        let remaining = max(line.length - state.along_m, Geo.distance(walker, leg.destination))
+        return Reach(walker: walker, destination: leg.destination,
+                     total: remaining + settings.compassDetour_min * 60 * settings.walkingSpeed_mps)
+    }
+
+    /// Which kind shows where areas of different kinds lie the same way, first wins (Mason, 9 Dec):
+    /// parks are small places to head for, and water and busy areas are large enough to hide them.
+    public static let areaRank: [AreaSet.Kind] = [.park, .water, .busy]
+
+    /// The areas within reach as arcs by bearing, one kind in each direction (V3.4).
+    ///
+    /// An arc covers the directions in which some of the area lies within reach, not its whole
+    /// outline: each edge is cut to the reach and only what is left counts. Seen from the walker, a
+    /// line into an area crosses its outline first, so those pieces give exactly its directions.
+    /// Where kinds share directions `areaRank` decides, and the area the walker stands in fills
+    /// what no other area takes. Arcs come lowest rank first, the order to draw them in, so a
+    /// higher rank's rounded ends lie on top.
+    public static func arcs(areas: AreaSet, reach: Reach) -> [Arc] {
+        let frame = LocalFrame(origin: reach.walker)
+        guard let ellipse = Ellipse(destination: frame.point(reach.destination), total: reach.total) else { return [] }
+        var near: [AreaSet.Kind: [(Double, Double)]] = [:]
+        var standingIn: AreaSet.Kind?
         for area in areas.areas where area.ring.count >= 3 {
-            let near = area.ring.filter { Geo.distance(walker, $0) <= range }
-            guard !near.isEmpty || area.contains(walker) else { continue }
-            if area.contains(walker) {
-                byKind[area.kind, default: []].append((0, 360))
+            if area.contains(reach.walker) {
+                if standingIn.map({ rank(area.kind) < rank($0) }) ?? true { standingIn = area.kind }
                 continue
             }
-            let bearings = area.ring.map { Geo.bearing(from: walker, to: $0) }
-            byKind[area.kind, default: []] += split(span(of: bearings))
-        }
-        var result: [Arc] = []
-        for kind in AreaSet.Kind.allCases {
-            guard let pieces = byKind[kind] else { continue }
-            result += merge(pieces).map { piece in
-                // A full ring keeps its 360; anything else wraps into [0, 360).
-                let full = piece.0 == 0 && piece.1 >= 360
-                return Arc(kind: kind, start: piece.0, end: full ? 360 : piece.1.truncatingRemainder(dividingBy: 360))
+            let ring = area.ring.map(frame.point)
+            for (a, b) in zip(ring, ring.dropFirst() + [ring[0]]) {
+                guard let piece = ellipse.clip(a, b) else { continue }
+                near[area.kind, default: []] += split(narrowest(LocalFrame.bearing(piece.0), LocalFrame.bearing(piece.1)))
             }
         }
-        return result
+        var taken: [(Double, Double)] = []
+        var arcs: [Arc] = []
+        for kind in areaRank {
+            let own = subtract(union(near[kind] ?? []), taken)
+            taken = union(taken + own)
+            arcs.insert(contentsOf: arcList(kind, own), at: 0)
+        }
+        if let kind = standingIn {
+            arcs.insert(contentsOf: arcList(kind, subtract([(0, 360)], taken)), at: 0)
+        }
+        return arcs
     }
 
-    /// The smallest arc that covers every bearing: the complement of the largest gap.
-    static func span(of bearings: [Double]) -> (Double, Double) {
-        let sorted = bearings.map(Geo.normalizedDegrees).sorted()
-        guard sorted.count > 1 else { return (sorted.first ?? 0, sorted.first ?? 0) }
-        var gap = 360 - sorted.last! + sorted.first!, start = sorted.first!, end = sorted.last!
-        for (a, b) in zip(sorted, sorted.dropFirst()) where b - a > gap {
-            gap = b - a
-            start = b
-            end = a
+    private static func rank(_ kind: AreaSet.Kind) -> Int { areaRank.firstIndex(of: kind) ?? areaRank.count }
+
+    /// The shorter way round from one bearing to another, as (start, end) clockwise.
+    static func narrowest(_ a: Double, _ b: Double) -> (Double, Double) {
+        Geo.signedAngle(from: a, to: b) >= 0 ? (a, b) : (b, a)
+    }
+
+    /// Pieces within [0, 360) as arcs of one kind, joined where they meet, across north too.
+    private static func arcList(_ kind: AreaSet.Kind, _ pieces: [(Double, Double)]) -> [Arc] {
+        merge(pieces).map { piece in
+            // A full ring keeps its 360; anything else wraps into [0, 360).
+            let full = piece.0 == 0 && piece.1 >= 360
+            return Arc(kind: kind, start: piece.0, end: full ? 360 : piece.1.truncatingRemainder(dividingBy: 360))
         }
-        return (start, end)
+    }
+
+    /// Pieces within [0, 360), sorted, overlapping or touching ones joined. North is not joined.
+    static func union(_ pieces: [(Double, Double)]) -> [(Double, Double)] {
+        var joined: [(Double, Double)] = []
+        for p in pieces.sorted(by: { $0.0 < $1.0 }) {
+            if let last = joined.last, p.0 <= last.1 { joined[joined.count - 1].1 = max(last.1, p.1) } else { joined.append(p) }
+        }
+        return joined
+    }
+
+    /// Pieces within [0, 360) less the bearings in `cut`.
+    static func subtract(_ pieces: [(Double, Double)], _ cut: [(Double, Double)]) -> [(Double, Double)] {
+        var left = pieces
+        for c in cut {
+            left = left.flatMap { p -> [(Double, Double)] in
+                guard p.0 < c.1, c.0 < p.1 else { return [p] }
+                return [(p.0, c.0), (c.1, p.1)].filter { $0.1 - $0.0 > 1e-6 }
+            }
+        }
+        return left
+    }
+
+    /// The reach in the walker's flat frame: foci at the walker (the origin) and the destination.
+    struct Ellipse {
+        let center: LocalFrame.Point
+        let cosθ: Double, sinθ: Double
+        /// Half the major and minor axes, in metres.
+        let a: Double, b: Double
+
+        init?(destination d: LocalFrame.Point, total: Double) {
+            let focal = (d.east * d.east + d.north * d.north).squareRoot() / 2
+            a = total / 2
+            guard a > focal else { return nil }
+            b = (a * a - focal * focal).squareRoot()
+            center = (d.east / 2, d.north / 2)
+            let θ = atan2(d.north, d.east)
+            cosθ = cos(θ)
+            sinθ = sin(θ)
+        }
+
+        /// The part of the segment p–q inside the ellipse, if any.
+        func clip(_ p: LocalFrame.Point, _ q: LocalFrame.Point) -> (LocalFrame.Point, LocalFrame.Point)? {
+            // In the ellipse's own frame, major axis along x: (x/a)² + (y/b)² ≤ 1, a quadratic in t.
+            func own(_ v: LocalFrame.Point) -> (x: Double, y: Double) {
+                let e = v.east - center.east, n = v.north - center.north
+                return (e * cosθ + n * sinθ, n * cosθ - e * sinθ)
+            }
+            let u = own(p), w = own(q)
+            let dx = w.x - u.x, dy = w.y - u.y
+            let qa = dx * dx / (a * a) + dy * dy / (b * b)
+            let qb = 2 * (u.x * dx / (a * a) + u.y * dy / (b * b))
+            let qc = u.x * u.x / (a * a) + u.y * u.y / (b * b) - 1
+            guard qa > 1e-12 else { return qc <= 0 ? (p, q) : nil }
+            let disc = qb * qb - 4 * qa * qc
+            guard disc > 0 else { return nil }
+            let root = disc.squareRoot()
+            let lo = max((-qb - root) / (2 * qa), 0), hi = min((-qb + root) / (2 * qa), 1)
+            guard hi - lo > 1e-9 else { return nil }
+            func at(_ t: Double) -> LocalFrame.Point { (p.east + t * (q.east - p.east), p.north + t * (q.north - p.north)) }
+            return (at(lo), at(hi))
+        }
     }
 
     /// An arc as one or two pieces within [0, 360).
@@ -117,19 +239,18 @@ public enum CompassPlan {
         return nil
     }
 
-    /// Icons on the ring: saved places and the destination within range, and the route's exit.
+    /// Icons on the ring. The anchors show at any distance, so the ring always says which way they
+    /// lie (Mason, 9 Dec): saved places and the destination. Then the route's exit.
     /// `walker` is where the dot is drawn (`WalkerDot`); without it, the last fix.
     public static func icons(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> [RingIcon] {
         let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)
         var icons: [RingIcon] = []
         for alt in leg.alternatives {
-            if let place = alt.place, Geo.distance(walker, place.coordinate) <= settings.compassArcRange_m {
+            if let place = alt.place {
                 icons.append(RingIcon(kind: .place(symbol: place.symbol), bearing: Geo.bearing(from: walker, to: place.coordinate)))
             }
         }
-        if Geo.distance(walker, leg.destination) <= settings.compassArcRange_m {
-            icons.append(RingIcon(kind: .destination, bearing: Geo.bearing(from: walker, to: leg.destination)))
-        }
+        icons.append(RingIcon(kind: .destination, bearing: Geo.bearing(from: walker, to: leg.destination)))
         if let bearing = exitBearing(leg: leg, state: state, settings: settings, walker: walker) {
             let turn = previewTurn(leg: leg, state: state, settings: settings, walker: walker)?.point.turn ?? .straight
             icons.append(RingIcon(kind: .turn(turn), bearing: bearing))

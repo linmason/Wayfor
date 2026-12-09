@@ -135,31 +135,103 @@ struct CompassPlanTests {
         AreaSet.Area(kind: kind, ring: [F.p(e, n), F.p(e + size, n), F.p(e + size, n + size), F.p(e, n + size)])
     }
 
+    /// The walker at the origin, heading for a destination 400 m north, with 400 m to spare: an
+    /// ellipse from 200 m behind the walker to 200 m past the destination.
+    var reach: CompassPlan.Reach { CompassPlan.Reach(walker: walker, destination: F.p(0, 400), total: 800) }
+
+    /// Whether an arc covers a bearing.
+    func covers(_ arc: CompassPlan.Arc, _ bearing: Double) -> Bool {
+        Geo.normalizedDegrees(bearing - arc.start) <= arc.span
+    }
+
     @Test func anAreaIsAnArcOfItsBearings() throws {
-        // A park 100–200 m east, from 50 m south to 50 m north: about 63°–117°... seen from the walker.
+        // A park 100–200 m east, from 50 m south to 50 m north: about 63°–117° seen from the walker.
         let set = AreaSet(packSHA256: "x", areas: [square(.park, 100, -50, 100)])
-        let arcs = CompassPlan.arcs(areas: set, walker: walker, range: 500)
+        let arcs = CompassPlan.arcs(areas: set, reach: reach)
         let arc = try #require(arcs.first)
         #expect(arcs.count == 1)
         #expect(abs(arc.start - 63.4) < 1 && abs(arc.end - 116.6) < 1, "\(arc)")
     }
 
-    @Test func arcsAcrossNorthAndInsideAndOutOfRange() throws {
+    @Test func arcsAcrossNorthAndInsideAndOutOfReach() throws {
         let north = AreaSet(packSHA256: "x", areas: [square(.water, -50, 100, 100)])
-        let arc = try #require(CompassPlan.arcs(areas: north, walker: walker, range: 500).first)
+        let arc = try #require(CompassPlan.arcs(areas: north, reach: reach).first)
         #expect(arc.start > 300 && arc.end < 60, "wraps through north: \(arc)")
         #expect(abs(arc.span - 53.1) < 1)
         let inside = AreaSet(packSHA256: "x", areas: [square(.park, -20, -20, 40)])
-        #expect(CompassPlan.arcs(areas: inside, walker: walker, range: 500).first?.span == 360)
+        #expect(CompassPlan.arcs(areas: inside, reach: reach).first?.span == 360)
         let far = AreaSet(packSHA256: "x", areas: [square(.busy, 600, 600, 50)])
-        #expect(CompassPlan.arcs(areas: far, walker: walker, range: 500).isEmpty)
+        #expect(CompassPlan.arcs(areas: far, reach: reach).isEmpty)
     }
 
     @Test func overlappingArcsOfAKindMerge() {
-        let set = AreaSet(packSHA256: "x", areas: [square(.park, 100, -50, 100), square(.park, 100, 0, 100), square(.water, 100, 0, 100)])
-        let arcs = CompassPlan.arcs(areas: set, walker: walker, range: 500)
-        #expect(arcs.filter { $0.kind == .park }.count == 1)
-        #expect(arcs.filter { $0.kind == .water }.count == 1)
+        let set = AreaSet(packSHA256: "x", areas: [square(.park, 100, -50, 100), square(.park, 100, 0, 100)])
+        let arcs = CompassPlan.arcs(areas: set, reach: reach)
+        #expect(arcs.count == 1 && arcs[0].kind == .park, "\(arcs)")
+    }
+
+    /// A park 300 m behind is a 600 m detour, so it is out; one 540 m ahead is on the way, so it is in.
+    @Test func theReachLooksAheadNotBehind() {
+        let behind = AreaSet(packSHA256: "x", areas: [square(.park, -25, -330, 50)])
+        #expect(CompassPlan.arcs(areas: behind, reach: reach).isEmpty)
+        let ahead = AreaSet(packSHA256: "x", areas: [square(.park, -25, 540, 50)])
+        #expect(CompassPlan.arcs(areas: ahead, reach: reach).count == 1)
+        #expect(!reach.contains(F.p(0, -330)) && reach.contains(F.p(0, 540)))
+    }
+
+    /// Only the part of an outline within reach counts: a U-shaped lake whose arms reach the walker
+    /// on both sides, joined 3 km away, leaves the way between its arms clear.
+    @Test func onlyThePartWithinReachCounts() {
+        let lake = AreaSet.Area(kind: .water, ring: [F.p(100, -50), F.p(150, -50), F.p(150, 3000), F.p(-150, 3000),
+                                                    F.p(-150, -50), F.p(-100, -50), F.p(-100, 2900), F.p(100, 2900)])
+        let arcs = CompassPlan.arcs(areas: AreaSet(packSHA256: "x", areas: [lake]), reach: reach)
+        #expect(arcs.count == 2, "\(arcs)")
+        #expect(!arcs.contains { covers($0, 0) }, "north, between the arms, is clear")
+        #expect(arcs.contains { covers($0, 90) } && arcs.contains { covers($0, 270) })
+    }
+
+    /// Where kinds lie the same way, one kind shows: park before water before busy. The arcs come
+    /// lowest rank first and never overlap.
+    @Test func oneKindInEachDirectionByRank() throws {
+        let set = AreaSet(packSHA256: "x", areas: [square(.busy, 50, -150, 300), square(.water, 100, -150, 200), square(.park, 60, -20, 40)])
+        let arcs = CompassPlan.arcs(areas: set, reach: reach)
+        let park = try #require(arcs.first { $0.kind == .park })
+        #expect(abs(park.start - 71.6) < 1 && abs(park.end - 108.4) < 1, "the park keeps its own directions: \(park)")
+        #expect(!arcs.contains { $0.kind != .park && covers($0, 90) })
+        #expect(arcs.contains { $0.kind == .water } && arcs.contains { $0.kind == .busy })
+        for (i, a) in arcs.enumerated() {
+            for b in arcs[(i + 1)...] {
+                let overlap = covers(a, b.start + 0.01) || covers(b, a.start + 0.01)
+                #expect(!overlap, "\(a) and \(b)")
+            }
+        }
+        let order = arcs.map { CompassPlan.areaRank.firstIndex(of: $0.kind)! }
+        #expect(order == order.sorted(by: >), "drawn lowest rank first: \(arcs.map(\.kind))")
+    }
+
+    /// The area the walker stands in fills the directions no other area takes.
+    @Test func theAreaYouStandInFillsWhatIsLeft() throws {
+        let set = AreaSet(packSHA256: "x", areas: [square(.busy, -20, -20, 40), square(.park, 60, -20, 40)])
+        let arcs = CompassPlan.arcs(areas: set, reach: reach)
+        let park = try #require(arcs.first { $0.kind == .park })
+        #expect(abs(park.span - 36.9) < 1)
+        let busy = arcs.filter { $0.kind == .busy }
+        #expect(abs(busy.map(\.span).reduce(0, +) + park.span - 360) < 0.01)
+        #expect(!busy.contains { covers($0, 90) })
+        #expect(arcs.first?.kind == .busy, "drawn first")
+    }
+
+    /// From oslo-dev A-out's start, the whole route ahead lies within reach, however it winds.
+    @Test func theRouteAheadIsAlwaysWithinReach() throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let a = try #require(oslo.legs["A-out"])
+        let start = state(on: a, settings: oslo.settings, upTo: 5)
+        let reach = CompassPlan.reach(leg: a, state: start, settings: oslo.settings)
+        let extra = reach.total - (a.main.length - start.along_m)
+        #expect(abs(extra - 5 * 60 * oslo.settings.walkingSpeed_mps) < 0.01, "five minutes of walking: \(extra)")
+        for along in stride(from: start.along_m, through: a.main.length, by: 10) {
+            #expect(reach.contains(a.main.point(at: along)), "\(along)")
+        }
     }
 
     @Test func previewTurnExitAndIcons() throws {
@@ -182,6 +254,25 @@ struct CompassPlanTests {
         #expect(icons.contains { $0.kind == .place(symbol: "cafe") })
         #expect(icons.contains { $0.kind == .turn(.left) })
         #expect(abs(Polyline(CompassPlan.walked(leg: leg, state: s, settings: pack.settings)).length - 50) < 1.5)
+    }
+
+    /// The anchors, the destination and saved places, are on the ring however far they are (Mason, 9 Dec).
+    @Test func theAnchorsAreAlwaysOnTheRing() throws {
+        let oslo = try #require(try Fixtures.sitePack("SitePacks/oslo-dev").pack)
+        let a = try #require(oslo.legs["A-out"])
+        let start = state(on: a, settings: oslo.settings, upTo: 5)
+        let walker = OverviewPlan.walkerPosition(leg: a, state: start)
+        #expect(Geo.distance(walker, a.destination) > 500, "farther than the old 500 m")
+        let icon = try #require(CompassPlan.icons(leg: a, state: start, settings: oslo.settings).first { $0.kind == .destination })
+        #expect(abs(Geo.signedAngle(from: Geo.bearing(from: walker, to: a.destination), to: icon.bearing)) < 0.01)
+        // 3 km away, both anchors are still there.
+        let far = Geo.destination(from: a.destination, bearing: 0, distance: 3000)
+        let kinds = CompassPlan.icons(leg: a, state: start, settings: oslo.settings, walker: far).map(\.kind)
+        #expect(kinds.contains(.destination) && kinds.contains(.place(symbol: "cafe")), "\(kinds)")
+        // Where icons overlap, the turn icon is on top, then the destination, then saved places.
+        let layers = [CompassPlan.RingIcon.Kind.place(symbol: "cafe"), .destination, .turn(.left)]
+            .map { CompassPlan.RingIcon(kind: $0, bearing: 0).layer }
+        #expect(layers == layers.sorted() && Set(layers).count == 3)
     }
 }
 

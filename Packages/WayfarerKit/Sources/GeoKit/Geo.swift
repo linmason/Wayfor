@@ -59,6 +59,30 @@ public enum Geo {
     }
 }
 
+/// A flat frame in metres east and north of an origin, for plane geometry (clipping, angles) over
+/// a study site. Equirectangular: off by a few metres at most a few kilometres from the origin.
+public struct LocalFrame: Sendable {
+    public typealias Point = (east: Double, north: Double)
+    public let origin: LatLon
+    private let metresPerDegreeLat: Double
+    private let metresPerDegreeLon: Double
+
+    public init(origin: LatLon) {
+        self.origin = origin
+        metresPerDegreeLat = Geo.earthRadius_m * .pi / 180
+        metresPerDegreeLon = metresPerDegreeLat * cos(origin.lat.radians)
+    }
+
+    public func point(_ p: LatLon) -> Point {
+        ((p.lon - origin.lon) * metresPerDegreeLon, (p.lat - origin.lat) * metresPerDegreeLat)
+    }
+
+    /// The bearing of a point seen from the origin, in degrees clockwise from north, in [0, 360).
+    public static func bearing(_ p: Point) -> Double {
+        Geo.normalizedDegrees(atan2(p.east, p.north).degrees)
+    }
+}
+
 extension Double {
     var radians: Double { self * .pi / 180 }
     var degrees: Double { self * 180 / .pi }
