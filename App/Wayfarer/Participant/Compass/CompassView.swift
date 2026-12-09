@@ -175,8 +175,7 @@ struct RingIconView: View {
                     .foregroundStyle(.white).frame(width: 32, height: 32).background(Circle().fill(Palette.place))
                     .accessibilityLabel("Saved \(Words.symbol(symbol)) this way")
             case .destination:
-                Circle().fill(.white).frame(width: 12, height: 12)
-                    .frame(width: 32, height: 32).background(Circle().fill(Palette.destination))
+                DestinationDot(size: 32)
                     .accessibilityLabel("Destination this way")
             case .turn(let turn):
                 Image(systemName: turnSymbol(turn)).font(.headline.bold())

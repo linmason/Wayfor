@@ -272,7 +272,7 @@ struct BubbleRing: View {
                 Circle().stroke(Palette.alternative, style: StrokeStyle(lineWidth: 3, dash: [6, 4])).frame(width: d + 6, height: d + 6)
             }
         case .destination where bubble.window:
-            // White next to the imagery, then red, as the flag bubble is (`DestinationMarker` adds the flag).
+            // White next to the imagery, then red, as the solid bubble is (`DestinationMarker` adds the dot).
             let red = Self.blue(radius: d / 2) + 0.5
             ZStack {
                 Circle().stroke(Palette.destination, lineWidth: red).frame(width: d + 3 + red, height: d + 3 + red)
@@ -286,7 +286,7 @@ struct BubbleRing: View {
     }
 }
 
-/// The next turn's arrow and minutes (the destination's flag once it is next), or an
+/// The next turn's arrow and minutes (the destination's dot once it is next), or an
 /// alternative's extra minutes, placed outside the bubbles by `PillPlacement`. No other bubble
 /// has a pill (`Bubble.pill`, Mason 6 Dec).
 struct BubblePill: View {
@@ -316,7 +316,7 @@ struct BubblePill: View {
 }
 
 /// One overview bubble (V1.3): a window onto the imagery takes taps here and shows through
-/// `StageImageryLayer`; a solid bubble draws its circle or flag. Rings and pills are drawn in
+/// `StageImageryLayer`; a solid bubble draws its circle or dot. Rings and pills are drawn in
 /// their own layers (`BubbleRing`, `BubblePill`).
 struct BubbleView: View {
     let bubble: Bubble
@@ -348,12 +348,8 @@ struct BubbleView: View {
         case .alternative:
             Circle().fill(Palette.alternative).frame(width: d, height: d)
         case .destination:
-            // Beyond the next four: a flag shape as well as red (V0.2).
-            Image(systemName: "flag.checkered")
-                .font(.system(size: d * 0.38, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: d, height: d)
-                .background(Circle().fill(Palette.destination))
+            // Beyond the next four: the red dot with its white centre (V0.2).
+            DestinationDot(size: d)
         case .place(let symbol):
             Image(systemName: symbol == "cafe" ? "cup.and.saucer.fill" : "star.fill")
                 .font(.system(size: d * 0.45, weight: .semibold))
@@ -392,15 +388,11 @@ struct LastStretch: View {
     }
 }
 
-/// The destination's marker in its window: a red disc with a flag on a white ring, as on its
-/// pictures (`OverlayPainter`). Its bubble carries the label.
+/// The destination's marker in its window: its red dot with a white centre, on a white ring
+/// against the imagery, as on its pictures (`OverlayPainter`). Its bubble carries the label.
 struct DestinationMarker: View {
     var body: some View {
-        Image(systemName: "flag.checkered")
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 24, height: 24)
-            .background(Circle().fill(Palette.destination))
+        DestinationDot(size: 24)
             .overlay(Circle().stroke(.white, lineWidth: 2))
             .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
             .allowsHitTesting(false)

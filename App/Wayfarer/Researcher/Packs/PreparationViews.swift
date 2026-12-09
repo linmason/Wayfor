@@ -130,7 +130,7 @@ struct RenderPreviewView: View {
                         Text("\(index + 1) of \(specs.count): \(spec.key)").font(.headline)
                             .accessibilityIdentifier("preview.title")
                         if spec.isDestination {
-                            Label("Destination", systemImage: "flag.checkered")
+                            Label { Text("Destination") } icon: { DestinationDot(size: 18) }
                         } else {
                             Label("\(spec.decisionPoint.turn.rawValue) \(Int(spec.decisionPoint.turnAngle.rounded()))°",
                                   systemImage: ValidationReportSections.symbol(spec.decisionPoint.turn))

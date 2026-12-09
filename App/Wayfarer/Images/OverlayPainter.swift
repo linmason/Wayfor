@@ -5,7 +5,7 @@ import UIKit
 /// Draws the route onto a junction's snapshot (spec §6.3 step 3): approach and exit in blue, running to
 /// the picture's edge, with a white direction arrow on the exit, alternative arms dashed light
 /// blue — or navy with their extra minutes on the lock-screen variant. The destination's pictures
-/// have the way in and the destination's marker, a red disc with a flag, where the way ends.
+/// have the way in and the destination's marker, a red dot with a white centre, where the way ends.
 enum OverlayPainter {
     static let blue = UIColor(red: 0.17, green: 0.44, blue: 0.90, alpha: 1)
     static let lightBlue = UIColor(red: 0.56, green: 0.77, blue: 1.0, alpha: 1)
@@ -81,8 +81,8 @@ enum OverlayPainter {
         }
     }
 
-    /// The destination's marker, as the overview draws it: a red disc on a white ring, with a
-    /// flag as well as the colour (V0.2).
+    /// The destination's marker, as the views draw it (`DestinationDot`): a red disc with a white
+    /// centre, on a white ring against the imagery (V0.2).
     private static func destination(_ cg: CGContext, at p: CGPoint, unit: CGFloat) {
         guard p.x.isFinite, p.y.isFinite else { return }
         let r = unit * 3.6
@@ -92,10 +92,9 @@ enum OverlayPainter {
         cg.setShadow(offset: .zero, blur: 0, color: nil)
         cg.setFillColor(red.cgColor)
         cg.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
-        let config = UIImage.SymbolConfiguration(pointSize: r * 1.05, weight: .bold)
-        if let flag = UIImage(systemName: "flag.checkered", withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
-            flag.draw(in: CGRect(x: p.x - flag.size.width / 2, y: p.y - flag.size.height / 2, width: flag.size.width, height: flag.size.height))
-        }
+        let c = r * 0.375
+        cg.setFillColor(UIColor.white.cgColor)
+        cg.fillEllipse(in: CGRect(x: p.x - c, y: p.y - c, width: 2 * c, height: 2 * c))
     }
 
     private enum Part { case casing, line, both }

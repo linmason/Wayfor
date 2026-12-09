@@ -38,7 +38,19 @@ func turnSymbol(_ turn: Turn) -> String {
     }
 }
 
-/// The white pill with a turn arrow (or the destination's flag) and minutes, or an alternative's
+/// The destination's mark wherever it appears: a red disc with a white centre, a shape of its own
+/// as well as the colour (V0.2), as compass mode's ring has always shown it (Mason, 9 Dec).
+struct DestinationDot: View {
+    let size: CGFloat
+
+    var body: some View {
+        Circle().fill(Palette.destination)
+            .overlay(Circle().fill(.white).frame(width: size * 0.375, height: size * 0.375))
+            .frame(width: size, height: size)
+    }
+}
+
+/// The white pill with a turn arrow (or the destination's dot) and minutes, or an alternative's
 /// extra minutes: on the overview's next turn and alternatives, each strip and the compass
 /// preview (V1.3, V2.2, V3.5).
 struct MinutesPill: View {
@@ -55,13 +67,14 @@ struct MinutesPill: View {
     var minutes: Int?
     var extra: Int? = nil
     var turn: Turn? = nil
-    /// The destination's pill: a red flag in place of the turn arrow.
+    /// The destination's pill: its dot in place of the turn arrow.
     var destination = false
+    @ScaledMetric(relativeTo: .subheadline) private var dot: CGFloat = 15
 
     var body: some View {
         HStack(spacing: 6) {
             if destination {
-                Image(systemName: "flag.checkered").foregroundStyle(Palette.destination)
+                DestinationDot(size: dot)
             } else if let turn {
                 Image(systemName: turnSymbol(turn)).foregroundStyle(Palette.route)
             }

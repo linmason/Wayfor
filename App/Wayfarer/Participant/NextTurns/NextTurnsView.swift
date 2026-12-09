@@ -22,7 +22,7 @@ enum NextTurnsLayout {
 }
 
 /// One strip (V2.2): the junction from above as the walker will approach it, with its minutes.
-/// The last can be the destination's, with its flag.
+/// The last can be the destination's, with its dot.
 struct StripView: View {
     let strip: NextTurnsPlan.Strip
     let sha: String
