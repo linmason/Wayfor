@@ -279,7 +279,8 @@ struct BubbleRing: View {
                 Circle().stroke(.white, lineWidth: 1.5).frame(width: d + 1.5, height: d + 1.5)
             }
         case .destination:
-            Circle().fill(.white).frame(width: d + 3, height: d + 3)
+            // As a solid turn's rim, so the two read as the same size.
+            Circle().fill(.white).frame(width: d + 4, height: d + 4)
         case .place:
             EmptyView()
         }

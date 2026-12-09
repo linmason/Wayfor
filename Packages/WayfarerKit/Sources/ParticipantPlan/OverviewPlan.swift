@@ -91,12 +91,12 @@ public enum OverviewPlan {
         for (i, item) in upcoming(leg: leg, state: state).enumerated() {
             let m = minutes(to: item.along, state: state, settings: settings)
             let window = i < imageCount
-            // The destination is a window like a turn while it is among the next four, and keeps
-            // its flag bubble's size beyond them.
+            // The destination is a window like a turn while it is among the next four, and a solid
+            // bubble the size of the turns' beyond them (Mason, 9 Dec).
             result.append(Bubble(
                 id: item.point.name, kind: item.point.isDestination ? .destination : .decision(item.point.turn),
                 coordinate: item.point.coordinate,
-                diameter: i < sizes.count ? sizes[i] : window || item.point.isDestination ? smallSize : solidSize,
+                diameter: i < sizes.count ? sizes[i] : window ? smallSize : solidSize,
                 window: window, minutes: m, pill: i == 0, accessibilityLabel: Words.point(item.point, minutes: m)))
         }
         // Alternatives not yet reached keep their bubble, showing what they cost.

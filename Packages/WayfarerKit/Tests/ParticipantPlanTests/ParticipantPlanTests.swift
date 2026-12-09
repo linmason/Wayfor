@@ -102,7 +102,7 @@ struct OverviewPlanTests {
         #expect(turns.map(\.diameter) == [132, 84, 84, 64, 36, 36])
         #expect(turns.map(\.window) == [true, true, true, true, false, false])
         let destination = try #require(OverviewPlan.bubbles(leg: a, state: s, settings: oslo.settings).first { $0.kind == .destination })
-        #expect(!destination.window && destination.diameter == 64, "beyond the next four, the destination keeps its flag bubble")
+        #expect(!destination.window && destination.diameter == OverviewPlan.solidSize, "beyond the next four, the destination is as small as the turns")
     }
 
     @Test func framingFacesTheDestination() {
