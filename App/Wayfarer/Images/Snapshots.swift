@@ -66,6 +66,10 @@ struct SnapshotCamera {
     /// Points per metre across the view at the centre: `scale` before the tilt shortens the
     /// ground along the view.
     var acrossScale: Double { scale / sqrt(cos(pitch * .pi / 180)) }
+
+    /// How far Mapbox's camera stands from what it looks at, in view heights (its 36.87° field of
+    /// view): also the picture's focal length, in its points per view height.
+    static let standoff = 1.5
 }
 
 extension SnapshotCamera {
@@ -77,7 +81,7 @@ extension SnapshotCamera {
     /// `focus`: it is taken at the strip's scale with the junction where the strip has it, and the
     /// rest of the picture carries on below.
     init(junction spec: JunctionImageSpec, size: CGSize, like frame: CGSize? = nil, focus: CGPoint? = nil) {
-        let across = 1.5 * (frame ?? size).height / spec.distance_m
+        let across = Self.standoff * (frame ?? size).height / spec.distance_m
         let worldMetres = 40_075_016.686 * cos(spec.center.lat * .pi / 180)
         // Mapbox puts the camera's centre in the middle of what padding leaves.
         let padding = focus.map { f in

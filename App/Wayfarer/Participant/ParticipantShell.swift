@@ -199,8 +199,13 @@ struct MorphLayer: View {
                         }
                         .shadow(color: .black.opacity(0.25 * (1 - s)), radius: 8, y: 4)
                         .position(x: frame.midX, y: frame.midY)
+                } else if i == 0, ringFirst, let pull = ringPull(g) {
+                    // The ring becomes the first strip (T3): the turn's disc, as the ring shows it,
+                    // carried to the strip's place (`RingPull`; Mason, 11 Dec).
+                    RingPull(model: model, point: pull.point, picture: pull.picture, geometry: g, target: target,
+                             stripScale: stripScale(target), imageKey: strip.imageKey, s: s)
                 } else if i == 0, ringFirst {
-                    // The ring becomes the first strip (T3): from the inner ring's circle to the
+                    // Before the disc's picture is ready: from the inner ring's circle to the
                     // strip's place, fading in as it goes, so the pull starts from the ring as it
                     // is and the pointer shrinks under it. (It used to start as the turn's bubble
                     // picture over the pointer, at full strength, hiding the arrow at once.)
@@ -227,6 +232,14 @@ struct MorphLayer: View {
             }
         }
         .ignoresSafeArea()
+    }
+
+    /// The turn inside the ring and its disc's picture, as the ring shows it, if it is ready.
+    private func ringPull(_ g: CompassGeometry) -> (point: DecisionPoint, picture: StageImagery.Picture)? {
+        guard let nav = model.nav,
+              let point = CompassPlan.ringTurn(leg: model.leg, state: nav, settings: model.settings, walker: model.walker) else { return nil }
+        let shot = RingShots.shot(point, geometry: g, settings: model.settings, first: study.snapshots.first)
+        return study.ringImagery.picture(shot.key).map { (point, $0) }
     }
 
     /// Where the preview's picture ends at rest, under the ring. Without a sheet picture (a pack

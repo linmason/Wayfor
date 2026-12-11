@@ -21,15 +21,20 @@ struct InnerRing: View {
     let heading: Double
     /// The screen's bottom safe area: the attribution sits above it.
     let bottomInset: CGFloat
+    /// While the pull carries the next turn's disc to its strip (`RingPull`), the ring leaves it
+    /// out, so the map shows where it was rather than a second copy.
+    var lifted = false
 
     var body: some View {
         let nav = model.nav
-        let walker = model.walker ?? nav.map { OverviewPlan.walkerPosition(leg: model.leg, state: $0) } ?? model.leg.main.start ?? model.leg.destination
+        let walker = Self.walker(model)
         let scale = geometry.ringScale(settings: model.settings)
         let projection = RingProjection(walker: walker, heading: heading, centre: geometry.center, scale: scale)
         let _ = study.ringImagery.generation
         let radius = CGFloat(model.settings.compassPreview_m * scale)
-        let sections: [RingSection] = (nav.map { CompassPlan.sections(leg: model.leg, state: $0, settings: model.settings, walker: walker) } ?? []).map { point in
+        let away = lifted ? nav.flatMap { CompassPlan.ringTurn(leg: model.leg, state: $0, settings: model.settings, walker: model.walker)?.name } : nil
+        let points = nav.map { CompassPlan.sections(leg: model.leg, state: $0, settings: model.settings, walker: walker) } ?? []
+        let sections: [RingSection] = points.filter { $0.name != away }.map { point in
             let shot = RingShots.shot(point, geometry: geometry, settings: model.settings, first: study.snapshots.first)
             return RingSection(point: point, centre: projection.point(point.coordinate), radius: radius, picture: study.ringImagery.picture(shot.key))
         }
@@ -64,6 +69,11 @@ struct InnerRing: View {
         .accessibilityLabel(Self.label(sections))
     }
 
+    /// Where the ring centres: the walker, or before the first fix where the leg starts.
+    static func walker(_ model: ParticipantModel) -> LatLon {
+        model.walker ?? model.nav.map { OverviewPlan.walkerPosition(leg: model.leg, state: $0) } ?? model.leg.main.start ?? model.leg.destination
+    }
+
     /// What the ring shows, for VoiceOver: the nearest turn whose picture is on it.
     static func label(_ sections: [RingSection]) -> String {
         guard let nearest = sections.first(where: { $0.picture != nil }) else { return "Map of your surroundings" }
@@ -87,7 +97,7 @@ struct InnerRing: View {
 
 /// Ground to the inner ring: the walker on the ring's centre, heading up, `scale` points per
 /// metre. Within the ring it matches the base map's own projection to well under a point.
-nonisolated struct RingProjection {
+nonisolated struct RingProjection: GroundProjection {
     let walker: LatLon
     let heading: Double
     let centre: CGPoint
@@ -96,6 +106,16 @@ nonisolated struct RingProjection {
     func point(_ p: LatLon) -> CGPoint {
         let d = Geo.distance(walker, p), b = (Geo.bearing(from: walker, to: p) - heading) * .pi / 180
         return CGPoint(x: centre.x + sin(b) * d * scale, y: centre.y - cos(b) * d * scale)
+    }
+
+    func place(_ p: LatLon) -> CGPoint? { point(p) }
+
+    func line(_ points: [LatLon]) -> Path {
+        var path = Path()
+        for (i, c) in points.enumerated() {
+            if i == 0 { path.move(to: point(c)) } else { path.addLine(to: point(c)) }
+        }
+        return path
     }
 
     /// The Mapbox zoom that shows `scale` points per metre at a latitude.
@@ -322,17 +342,17 @@ struct RingFlyoverView: UIViewRepresentable {
 
 /// The path being followed in blue and the alternatives still ahead dashed light blue, each on a
 /// white casing as in the overview (V3.3), and the street already walked in grey over the path.
-struct RingLines: View {
+struct RingLines<Projection: GroundProjection>: View {
     let leg: RouteLeg
     let nav: NavState
     let walked: [LatLon]
-    let projection: RingProjection
+    let projection: Projection
 
     var body: some View {
         let path = leg.path(nav.activePath) ?? leg.main
-        let route = line(path.points)
-        let alternatives = leg.alternatives.filter { nav.alternativeMinutes[$0.id] != nil }.map { line($0.line.points) }
-        let behind = line(walked)
+        let route = projection.line(path.points)
+        let alternatives = leg.alternatives.filter { nav.alternativeMinutes[$0.id] != nil }.map { projection.line($0.line.points) }
+        let behind = projection.line(walked)
         ZStack {
             ForEach(alternatives.indices, id: \.self) { i in
                 alternatives[i].stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
@@ -340,18 +360,11 @@ struct RingLines: View {
             }
             route.stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 11, lineCap: .round, lineJoin: .round))
             route.stroke(Palette.route, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
-            if let end = path.end { LastStretch(from: projection.point(end), to: projection.point(leg.destination)) }
+            if let end = path.end.flatMap(projection.place), let destination = projection.place(leg.destination) {
+                LastStretch(from: end, to: destination)
+            }
             behind.stroke(Color(white: 0.6), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
         }
-    }
-
-    private func line(_ points: [LatLon]) -> Path {
-        var p = Path()
-        for (i, c) in points.enumerated() {
-            let q = projection.point(c)
-            if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
-        }
-        return p
     }
 }
 

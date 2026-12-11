@@ -63,7 +63,7 @@ struct CompassView: View {
             let flatten = sheetFlatten
             ZStack(alignment: .topLeading) {
                 Color(.systemGroupedBackground)
-                InnerRing(model: model, geometry: g, heading: heading, bottomInset: geo.safeAreaInsets.bottom)
+                InnerRing(model: model, geometry: g, heading: heading, bottomInset: geo.safeAreaInsets.bottom, lifted: ringToStrip && flatten > 0)
                     .mask(Circle().frame(width: g.innerRadius * 2, height: g.innerRadius * 2).position(g.center))
                 OuterRing(model: model, geometry: g, heading: heading)
                 WalkerDisc(model: model, geometry: g, heading: heading, shrink: ringToStrip ? flatten : 0)
