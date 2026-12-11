@@ -234,6 +234,24 @@ struct CompassPlanTests {
         }
     }
 
+    /// Each turn's picture is a disc fixed on the ground, listed while it reaches into the ring,
+    /// turns already passed included (Mason, 11 Dec). Ring and disc are 60 m: a 120 m reach.
+    @Test func sectionsAreTheTurnsWhoseDiscReachesTheRing() {
+        let pack = F.load(F.pack()).pack!
+        let leg = pack.legs["A-out"]!
+        func names(_ along: Double) -> [String] {
+            CompassPlan.sections(leg: leg, state: state(on: leg, settings: pack.settings, upTo: along), settings: pack.settings).map(\.name)
+        }
+        // DP1 is 90 m off; DP2 135 m.
+        #expect(names(10) == ["DP1"])
+        // Between DP1 and DP2: DP1, passed, 40 m behind; DP2 60 m and DP3 96 m ahead.
+        #expect(names(140) == ["DP1", "DP2", "DP3"])
+        // Just past DP3: DP1, 117 m off, still reaches into the ring; the destination is 90 m off.
+        #expect(names(260) == ["DP3", "DP2", DecisionPoint.destinationName, "DP1"])
+        // Further on, DP1's disc has left the ring.
+        #expect(names(290) == ["DP3", DecisionPoint.destinationName, "DP2"])
+    }
+
     @Test func previewTurnExitAndIcons() throws {
         let pack = F.load(F.pack()).pack!
         let leg = pack.legs["A-out"]!

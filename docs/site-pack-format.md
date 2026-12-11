@@ -101,6 +101,7 @@ All `<trkseg>`s of a track are joined in order.
     "exitLookahead_m": 20,
     "compassRadius_m": 60,
     "compassDetour_min": 5,
+    "compassPreview_m": 60,
     "headingSmoothing_s": 0.3,
     "savedPlaceAttach_m": 40,
     "offlineMargin_m": 300,
@@ -137,6 +138,7 @@ Every setting is optional and falls back to the default shown. Values marked *pr
 - `overlayArm_m`: how far along the route a junction image's lines may run, before and after the point and along each alternative arm. The lines are cut where they leave the picture, so this only needs to reach past its edge; the approach also stops short of where the camera stands.
 - `areaNear_m`: base-map areas within this distance of an alternative are listed in the validation report.
 - `compassDetour_min`: compass mode's ring shows the parks, water and busy areas you could pass on the way to the destination for at most this many extra minutes at `walkingSpeed_mps`. "Extra" is measured against the rest of the route, so the route ahead is always inside. The places that qualify form an ellipse with the walker and the destination as its two foci. It replaced `compassArcRange_m`, a 500 m circle around the walker (Mason, 9 Dec).
+- `compassPreview_m`: compass mode draws each turn's picture on the inner ring's map as a disc this far around the turn, fixed on the ground. At `compassRadius_m`, the walker walks into a turn's disc just as the turn comes inside the ring, and at the turn the disc fills the ring.
 
 **Added in Phase 4.**
 

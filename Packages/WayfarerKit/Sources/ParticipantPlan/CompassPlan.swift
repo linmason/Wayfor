@@ -213,11 +213,26 @@ public enum CompassPlan {
     }
 
     /// The next decision point, or the destination, while it lies inside the inner ring, else nil.
-    /// The ring is then that turn's bubble: it shows the turn's picture (V3.2) and becomes its strip (T3).
+    /// The pull then turns the ring into that turn's strip (T3).
     public static func ringTurn(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> DecisionPoint? {
         guard let next = OverviewPlan.upcoming(leg: leg, state: state).first else { return nil }
         let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)
         return Geo.distance(walker, next.point.coordinate) <= settings.compassRadius_m ? next.point : nil
+    }
+
+    /// The turns whose picture shows on the inner ring's map (V3.2; Mason, 11 Dec): each decision
+    /// point on the path being followed, and the destination, is a disc of `compassPreview_m` fixed
+    /// on the ground, listed while any of it reaches into the ring. Turns already passed stay until
+    /// the walker has left their disc behind, so a picture never goes as the walker passes its turn.
+    /// Nearest first.
+    public static func sections(leg: RouteLeg, state: NavState, settings: SiteSettings, walker: LatLon? = nil) -> [DecisionPoint] {
+        let walker = walker ?? OverviewPlan.walkerPosition(leg: leg, state: state)
+        let reach = settings.compassRadius_m + settings.compassPreview_m
+        let turns = leg.decisionPoints(onPath: state.activePath).map(\.point) + [leg.destinationPoint]
+        return turns.map { ($0, Geo.distance(walker, $0.coordinate)) }
+            .filter { $0.1 < reach }
+            .sorted { $0.1 < $1.1 }
+            .map(\.0)
     }
 
     /// Whether the next decision point lies inside the inner ring (spec T3).

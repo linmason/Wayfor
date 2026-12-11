@@ -15,8 +15,8 @@ final class StudyModel {
     let images: JunctionImageStore
     /// The overview's imagery, one picture per stage, taken when needed and cached (`StageImagery`).
     let stageImagery: StageImagery
-    /// Compass mode's turn pictures, shown in the inner ring at a turn (`RingShots`). Each is
-    /// about four screens of pixels, so few are kept in memory.
+    /// Compass mode's turn pictures, shown as discs on its inner ring (`RingShots`). Each is about
+    /// a screen of pixels; up to four discs can be on the ring, with the next turn's to come.
     let ringImagery: StageImagery
     let baseMap = BaseMapPreparer()
     let sessions: SessionStore
@@ -32,7 +32,7 @@ final class StudyModel {
     init(packs: PackStore = PackStore(), sessions: SessionStore = SessionStore(root: URL.documentsDirectory)) {
         images = JunctionImageStore(snapshots: snapshots)
         stageImagery = StageImagery(snapshots: snapshots)
-        ringImagery = StageImagery(snapshots: snapshots, folder: "Rings", keep: 3)
+        ringImagery = StageImagery(snapshots: snapshots, folder: "Rings", keep: 5)
         self.packs = packs
         self.sessions = sessions
         session = sessions.all().first { !$0.isComplete }

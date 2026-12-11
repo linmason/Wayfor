@@ -27,6 +27,10 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     /// Compass mode's ring shows the areas you could pass on the way to the destination for at
     /// most this many extra minutes at `walkingSpeed_mps` (V3.4; Mason, 9 Dec).
     public var compassDetour_min: Double
+    /// Compass mode draws each turn's picture on the ring's map as a disc this far around the
+    /// turn, fixed on the ground, so the walker walks into it (V3.2; Mason, 11 Dec). At the ring's
+    /// radius, the walker enters a turn's disc as the turn enters the ring.
+    public var compassPreview_m: Double
     public var headingSmoothing_s: Double
     public var savedPlaceAttach_m: Double
     public var offlineMargin_m: Double
@@ -106,7 +110,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         accuracyMax_m: 25, backtrackMax_m: 15, gpsLoss_s: 15,
         turn_s: 5, cueSchedule: [CueTrigger(s: 5, m: 8)], turnAngle_deg: 30,
         walkingSpeed_mps: 1.35, arrival_m: 15, returnAlternatives: true,
-        exitLookahead_m: 20, compassRadius_m: 60, compassDetour_min: 5,
+        exitLookahead_m: 20, compassRadius_m: 60, compassDetour_min: 5, compassPreview_m: 60,
         headingSmoothing_s: 0.3, savedPlaceAttach_m: 40, offlineMargin_m: 300,
         snapshot: .defaults, faintStreets: true, busyIncludesRoads: false,
         snapAhead_m: 50, snapContinuity: 0.5, speedSmoothing_s: 3, standingSpeed_mps: 0.3,
@@ -120,7 +124,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         accuracyMax_m: Double, backtrackMax_m: Double, gpsLoss_s: Double,
         turn_s: Double, cueSchedule: [CueTrigger], turnAngle_deg: Double,
         walkingSpeed_mps: Double, arrival_m: Double, returnAlternatives: Bool,
-        exitLookahead_m: Double, compassRadius_m: Double, compassDetour_min: Double,
+        exitLookahead_m: Double, compassRadius_m: Double, compassDetour_min: Double, compassPreview_m: Double,
         headingSmoothing_s: Double, savedPlaceAttach_m: Double, offlineMargin_m: Double,
         snapshot: Snapshot, faintStreets: Bool, busyIncludesRoads: Bool,
         snapAhead_m: Double, snapContinuity: Double, speedSmoothing_s: Double, standingSpeed_mps: Double,
@@ -147,6 +151,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         self.exitLookahead_m = exitLookahead_m
         self.compassRadius_m = compassRadius_m
         self.compassDetour_min = compassDetour_min
+        self.compassPreview_m = compassPreview_m
         self.headingSmoothing_s = headingSmoothing_s
         self.savedPlaceAttach_m = savedPlaceAttach_m
         self.offlineMargin_m = offlineMargin_m
@@ -192,6 +197,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         exitLookahead_m = try value(.exitLookahead_m, d.exitLookahead_m)
         compassRadius_m = try value(.compassRadius_m, d.compassRadius_m)
         compassDetour_min = try value(.compassDetour_min, d.compassDetour_min)
+        compassPreview_m = try value(.compassPreview_m, d.compassPreview_m)
         headingSmoothing_s = try value(.headingSmoothing_s, d.headingSmoothing_s)
         savedPlaceAttach_m = try value(.savedPlaceAttach_m, d.savedPlaceAttach_m)
         offlineMargin_m = try value(.offlineMargin_m, d.offlineMargin_m)

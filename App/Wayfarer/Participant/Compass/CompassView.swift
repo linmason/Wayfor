@@ -8,7 +8,7 @@ import SwiftUI
 nonisolated struct CompassGeometry {
     let size: CGSize
     var center: CGPoint { CGPoint(x: size.width / 2, y: size.height * 0.70) }
-    /// The inner ring: about `compassRadius_m` around the walker, as base map or the turn's picture (`InnerRing`).
+    /// The inner ring: about `compassRadius_m` around the walker, the base map with the turns' discs on it (`InnerRing`).
     var innerRadius: CGFloat { size.width * 0.72 }
     var bandWidth: CGFloat { 44 }
     var bandRadius: CGFloat { innerRadius + bandWidth / 2 }

@@ -80,11 +80,11 @@ struct ParticipantShell: View {
         .accessibilityIdentifier("participant.\(model.view.rawValue)")
     }
 
-    /// The next two turns' pictures for compass mode's inner ring (`RingShots`).
+    /// Compass mode's turn pictures: the discs on its inner ring, then the next two turns (`RingShots`).
     private var ringShots: [StageImagery.Shot] {
         guard let nav = model.nav else { return [] }
         return RingShots.wanted(leg: model.leg, state: nav, geometry: CompassGeometry(size: UIScreen.main.bounds.size),
-                                settings: model.settings, first: study.snapshots.first)
+                                settings: model.settings, first: study.snapshots.first, walker: model.walker)
     }
 
     private func dragChanged(_ v: DragGesture.Value) {
